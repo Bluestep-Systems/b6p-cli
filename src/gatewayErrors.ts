@@ -1,4 +1,5 @@
 import { Err } from "@bluestep-systems/b6p-core";
+import type { GatewayKnowledgeBaseAccessKind } from "@bluestep-systems/b6p-core";
 
 /**
  * What {@link describeGatewayError} may mention besides the error itself.
@@ -11,6 +12,8 @@ export interface GatewayErrorContext {
   operation?: GatewayOperation;
   /** The marketplace repository (or tombstone) the command was about, where an error names it. */
   repo?: string;
+  /** The access a knowledge-base create or change asked for, where an error says the server may not support it. */
+  access?: GatewayKnowledgeBaseAccessKind;
 }
 
 /**
@@ -49,6 +52,18 @@ const MARKETPLACE_WRITE_VERB: Partial<Record<GatewayOperation, string>> = {
  */
 function assertNever(value: never): never {
   throw new Error(`Unhandled gateway error reason: ${String(value)}`);
+}
+
+/**
+ * The hint after a refused access. Core wraps any 400 on a request that carried an access, so the cause is not
+ * known here: the server's own message leads and this is only conditional.
+ * @lastreviewed null
+ */
+function accessHint(access: GatewayKnowledgeBaseAccessKind | undefined): string {
+  if (access === undefined) {
+    return "If this server predates the access setting, update the gateway.";
+  }
+  return `If this server predates \`--access ${access}\`, update the gateway; fleet-supers and supers can also only be set when the knowledge base is created.`;
 }
 
 /**
@@ -107,7 +122,7 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
     return `${what}\nThe gateway wants to know which version is being changed and b6p did not say. This is a b6p fault; try \`b6p check-updates\`.`;
   }
   if (err instanceof Err.GatewayAccessRefusedError) {
-    return `${what}\nThe gateway refused the access setting. It may predate public knowledge bases, or the value was not accepted. Nothing was changed. Try \`--access public\` or \`--access private\` again after the gateway is updated.`;
+    return `${what}\n${accessHint(context.access)}`;
   }
   if (err instanceof Err.GatewayTokenExpiredError) {
     return `${what}\nAn expired token cannot be rotated, refreshable or not. Create a new one with \`b6p auth token create\`, then revoke the expired one with \`b6p auth token revoke --tokenid <alias>\`.`;
@@ -231,6 +246,13 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
   }
   if (err instanceof Err.GatewayForgeUnavailableError) {
     return `${what}\nThe git forge behind the gateway is unavailable. Try again later; if a repository was half-made, running the same command again finishes it.`;
+  }
+  if (
+    err instanceof Err.GatewayUnavailableError &&
+    err.code === "registry-unavailable" &&
+    context.access !== undefined
+  ) {
+    return `${what}\nweb-global, which holds the registry, did not answer, so it is not known whether the change was made. Check before trying again: run \`b6p kb set <name> --access ${context.access}\`, which reads the knowledge base first and prints its access without changing it if it is already so. If it keeps failing, web-global may not support \`--access ${context.access}\` yet.`;
   }
   if (err instanceof Err.GatewayUnavailableError && err.code === "registry-unavailable") {
     return `${what}\nThe gateway could not get an answer from web-global, which holds the registry. Try again in a minute; if it keeps failing, tell the gateway's operators.`;

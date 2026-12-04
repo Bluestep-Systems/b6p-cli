@@ -454,3 +454,28 @@ test("refreshable: --days takes a whole number from 1 to 365, with or without d,
     if (r.kind === "invalid") assert.match(r.message, /from 1 to 365/);
   }
 });
+
+test("a refused access leads with the server's own message and adds only a conditional hint", () => {
+  const createOnly = "Cannot change an existing knowledge base to fleet-supers";
+  const t = describeGatewayError(new Err.GatewayAccessRefusedError(createOnly, "invalid-request"), {
+    access: "fleet-supers",
+  });
+  assert.ok((t ?? "").startsWith(`${createOnly}\n`), "the server's message comes first, unaltered");
+  assert.match(t ?? "", /If this server predates `--access fleet-supers`, update the gateway/);
+  assert.ok(!/Nothing was changed/.test(t ?? ""));
+  const branch = describeGatewayError(new Err.GatewayAccessRefusedError("Invalid live branch", null), { access: "public" });
+  assert.ok((branch ?? "").startsWith("Invalid live branch\n"));
+  assert.match(branch ?? "", /If this server predates `--access public`/);
+  assert.match(describeGatewayError(new Err.GatewayAccessRefusedError("m", null)) ?? "", /predates the access setting/);
+});
+
+test("a 503 registry-unavailable on an access change says the outcome is uncertain and names how to check", () => {
+  for (const access of ["public", "private", "supers"] as const) {
+    const down = describeGatewayError(new Err.GatewayUnavailableError("m", 503, "registry-unavailable"), { access }) ?? "";
+    assert.match(down, /not known whether the change was made/);
+    assert.match(down, new RegExp(`b6p kb set <name> --access ${access}`));
+    assert.ok(!/Nothing was changed/.test(down));
+  }
+  const plain = describeGatewayError(new Err.GatewayUnavailableError("m", 503, "registry-unavailable"));
+  assert.ok(!/not known whether/.test(plain ?? ""));
+});
