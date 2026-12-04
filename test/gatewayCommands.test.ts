@@ -593,11 +593,19 @@ test("refreshable: list shows the flag, refreshable on/off toggles it, and rotat
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /refreshable --tokenid <alias> on/);
 
-  const on = await b6p(["auth", "token", "refreshable", "on", "--tokenid", "refresh-me"]);
+  const before0 = gateway.requests.filter((r) => r.method === "PATCH").length;
+  const declined = await b6p(["auth", "token", "refreshable", "on", "--tokenid", "refresh-me"], "\n");
+  assert.equal(declined.code, 1, "an empty answer declines");
+  assert.match(declined.stderr, /could stay valid indefinitely/);
+  assert.equal(gateway.requests.filter((r) => r.method === "PATCH").length, before0, "nothing was changed");
+
+  const on = await b6p(["auth", "token", "refreshable", "on", "--tokenid", "refresh-me"], "Make it refreshable\n");
   assert.equal(on.code, 0, on.stderr);
   assert.match(on.stdout, /is now refreshable/);
+  // Already on: nothing at risk, so no question (stdin is empty, which would fail a prompt).
   const again = await b6p(["--json", "auth", "token", "refreshable", "on", "--tokenid", "refresh-me"]);
   assert.equal(again.code, 0, again.stderr);
+  assert.doesNotMatch(again.stderr, /indefinitely/);
   assert.deepEqual((({ refreshable, was }) => ({ refreshable, was }))(JSON.parse(again.stdout)), {
     refreshable: true,
     was: true,
@@ -614,6 +622,12 @@ test("refreshable: list shows the flag, refreshable on/off toggles it, and rotat
   const off = await b6p(["auth", "token", "refreshable", "off", "--tokenid", "refresh-me"]);
   assert.equal(off.code, 0, off.stderr);
   assert.match(off.stdout, /is now not refreshable/);
+  assert.doesNotMatch(off.stderr, /indefinitely/, "turning it off never asks");
+
+  const yes = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "refresh-me"]);
+  assert.equal(yes.code, 0, yes.stderr);
+  assert.match(yes.stdout, /is now refreshable/);
+  assert.match(yes.stderr, /because --yes was passed/);
 
   const badDays = await b6p(["auth", "token", "rotate", "--tokenid", "refresh-me", "--days", "400"]);
   assert.equal(badDays.code, 1);
@@ -621,6 +635,43 @@ test("refreshable: list shows the flag, refreshable on/off toggles it, and rotat
   const badState = await b6p(["auth", "token", "refreshable", "maybe", "--tokenid", "refresh-me"]);
   assert.equal(badState.code, 1);
   assert.match(badState.stderr, /on or off/);
+});
+
+test("refreshable: create --refreshable asks first, --yes goes ahead, and the token is minted refreshable", async () => {
+  const posts = () => gateway.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/tokens").length;
+  const before = posts();
+  const declined = await b6p(
+    ["auth", "token", "create", "--alias", "refresh-new", "--scopes", "kb:read", "--refreshable"],
+    "\n"
+  );
+  assert.equal(declined.code, 1);
+  assert.match(declined.stderr, /Cancelled: no token was created/);
+  assert.equal(posts(), before, "nothing was minted");
+
+  const yes = await b6p([
+    "--yes",
+    "--json",
+    "auth",
+    "token",
+    "create",
+    "--alias",
+    "refresh-new",
+    "--scopes",
+    "kb:read",
+    "--refreshable",
+  ]);
+  assert.equal(yes.code, 0, yes.stderr);
+  const body = JSON.parse(yes.stdout);
+  assert.equal(body.refreshable, true);
+  assert.equal(JSON.parse(gateway.requests.filter((r) => r.method === "POST").at(-1)?.body ?? "{}").refreshable, true);
+
+  const plain = await b6p(["--json", "auth", "token", "create", "--alias", "plain-new", "--scopes", "kb:read"]);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.equal(JSON.parse(plain.stdout).refreshable, false);
+  assert.equal(
+    JSON.parse(gateway.requests.filter((r) => r.method === "POST").at(-1)?.body ?? "{}").refreshable,
+    undefined
+  );
 });
 
 test("refreshable: a gateway answering the opposite state fails, and --json carries the failure body", async () => {
@@ -634,7 +685,7 @@ test("refreshable: a gateway answering the opposite state fails, and --json carr
       res.end(JSON.stringify({ id: "tok_flip", refreshable: false }));
     },
   });
-  const r = await b6p(["--json", "auth", "token", "refreshable", "on", "--tokenid", "flip"]);
+  const r = await b6p(["--yes", "--json", "auth", "token", "refreshable", "on", "--tokenid", "flip"]);
   assert.equal(r.code, 1);
   const body = JSON.parse(r.stdout);
   assert.match(JSON.stringify(body.error), /not what was asked/);

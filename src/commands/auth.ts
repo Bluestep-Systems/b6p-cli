@@ -3,7 +3,13 @@ import { Err, type GitCredentialSetupStatus } from "@bluestep-systems/b6p-core";
 import { withCore, type CliContext, type GlobalOpts } from "../context";
 import { describeGatewayError } from "../gatewayErrors";
 import { formatTable, printResult, runGateway, writeStdout } from "../gatewayRun";
-import { confirmNeverExpires, confirmRevokeCurrent, parseExpires, parseRefreshDays } from "../tokenExpiry";
+import {
+  confirmNeverExpires,
+  confirmRefreshable,
+  confirmRevokeCurrent,
+  parseExpires,
+  parseRefreshDays,
+} from "../tokenExpiry";
 import { runGitCredentialHelper } from "../gitCredentialHelper";
 import { gitStatusLine } from "../gitSetup";
 import { answerWithCore, offerGitSetup, runRemoveGit, runSetupGit } from "../gitSetupRun";
@@ -232,7 +238,11 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
       "--expires <when>",
       "90d (default, or until the token b6p uses expires if sooner), another number of days like 30d, an ISO date, or never"
     )
-    .action(async (opts: { alias: string; scopes: string; expires?: string }) => {
+    .option(
+      "--refreshable",
+      "Make the token refreshable, so `rotate --days` can give it a new expiry (asks first; --yes goes ahead)"
+    )
+    .action(async (opts: { alias: string; scopes: string; expires?: string; refreshable?: boolean }) => {
       await withCore(
         globals(),
         async (ctx) => {
@@ -249,6 +259,10 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
             ctx.fail("Cancelled: no token was created.");
             return;
           }
+          if (opts.refreshable && !(await confirmRefreshable(ctx.prompt, opts.alias, ctx.globalOpts.yes))) {
+            ctx.fail("Cancelled: no token was created.");
+            return;
+          }
           await runMinting(ctx, async () => {
             const minted = await ctx.core.gateway.tokens.create({
               alias: opts.alias,
@@ -258,6 +272,7 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
                 : expires.kind === "at"
                   ? { expiresAt: expires.iso }
                   : {}),
+              ...(opts.refreshable ? { refreshable: true } : {}),
             });
             printSecret(ctx, minted.token);
             ctx.prompt.info(
@@ -267,6 +282,11 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
             if (minted.expiryCapped !== null) {
               ctx.prompt.info(
                 `Note: ${minted.expiryCapped.requested} would have outlived the token b6p is using, so this token expires with it, on ${minted.expiryCapped.cappedTo}. Pass an earlier --expires if you want a different date.`
+              );
+            }
+            if (opts.refreshable && !minted.refreshable) {
+              ctx.prompt.warn(
+                `The gateway minted "${minted.alias}" but not as refreshable; it may predate refreshable tokens. Turn it on later with \`b6p auth token refreshable on --tokenid ${minted.alias}\`.`
               );
             }
             ctx.prompt.warn(STORE_NOW);
@@ -351,7 +371,7 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
   token
     .command("refreshable <state>")
     .description(
-      "Turn a token's refreshable flag on or off; a refreshable token's rotation may set a new expiry (`rotate --days`)"
+      "Turn a token's refreshable flag on or off; a refreshable token's rotation may set a new expiry (`rotate --days`). Turning it on asks first; --yes goes ahead"
     )
     .requiredOption("--tokenid <alias|id>", "The token's alias or id (see `b6p auth token list`)")
     .action(async (state: string, opts: { tokenid: string }) => {
@@ -364,6 +384,22 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
             return;
           }
           await runGateway(ctx, async () => {
+            if (wanted === "on") {
+              // Asked only when it would change something. Only a single clear match is checked; no match
+              // or several is left to core, which refuses both.
+              const mine = (await ctx.core.gateway.tokens.list()).filter(
+                (t) => t.id === opts.tokenid || t.alias === opts.tokenid
+              );
+              const alias = mine.length === 1 ? mine[0].alias : undefined;
+              if (
+                alias !== undefined &&
+                !mine[0].refreshable &&
+                !(await confirmRefreshable(ctx.prompt, alias, ctx.globalOpts.yes))
+              ) {
+                ctx.fail("Cancelled: the token was not changed.");
+                return;
+              }
+            }
             const r = await ctx.core.gateway.tokens.setRefreshable(opts.tokenid, wanted === "on");
             const now = r.refreshable ? "refreshable" : "not refreshable";
             // Checked before anything is printed, so --json carries the failure body, not a success one.

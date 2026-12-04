@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 import { Err } from "@bluestep-systems/b6p-core";
 import type { GatewayMintedToken } from "@bluestep-systems/b6p-core";
 import { describeGatewayError } from "../src/gatewayErrors";
-import { confirmNeverExpires, parseExpires, parseRefreshDays, type NeverExpiresPrompt } from "../src/tokenExpiry";
+import {
+  confirmNeverExpires,
+  confirmRefreshable,
+  parseExpires,
+  parseRefreshDays,
+  type NeverExpiresPrompt,
+} from "../src/tokenExpiry";
 
 const minted: GatewayMintedToken = {
   id: "1",
@@ -13,6 +19,7 @@ const minted: GatewayMintedToken = {
   alias: "a",
   scopes: [],
   expiresAt: null,
+  refreshable: false,
   neverExpires: true,
 };
 
@@ -206,6 +213,59 @@ test("parseExpires: default, days, dates, never, and refusals", () => {
   for (const bad of ["0d", "-5d", "soon", "90", "2020-01-01", "2027-13-45", "d", "1.5d", ""]) {
     assert.equal(parseExpires(bad, now).kind, "invalid", bad);
   }
+});
+
+test("refreshable on: asks with Cancel first and destructive; --yes goes ahead with a warning", async () => {
+  const asked: { message: string; options: string[]; opts?: { destructive?: boolean; safeOption?: string } }[] = [];
+  const warnings: string[] = [];
+  const make = (answer: (options: string[]) => string | undefined): NeverExpiresPrompt => ({
+    warn: (m) => warnings.push(m),
+    confirm: async (message, options, opts) => {
+      asked.push({ message, options, opts });
+      return answer(options);
+    },
+  });
+  assert.equal(
+    await confirmRefreshable(
+      make(() => undefined),
+      "ci",
+      true
+    ),
+    true
+  );
+  assert.equal(asked.length, 0, "--yes does not ask");
+  assert.match(warnings[0], /--yes/);
+  assert.match(warnings[0], /"ci"/);
+
+  assert.equal(
+    await confirmRefreshable(
+      make((o) => o[0]),
+      "ci",
+      false
+    ),
+    false,
+    "an empty answer declines"
+  );
+  assert.deepEqual(asked[0].options, ["Cancel", "Make it refreshable"]);
+  assert.equal(asked[0].opts?.destructive, true);
+  assert.equal(asked[0].opts?.safeOption, "Cancel");
+  assert.equal(
+    await confirmRefreshable(
+      make((o) => o[1]),
+      "ci",
+      undefined
+    ),
+    true
+  );
+  assert.equal(
+    await confirmRefreshable(
+      make(() => undefined),
+      "ci",
+      undefined
+    ),
+    false,
+    "no match declines"
+  );
 });
 
 test("never-expires: --yes proceeds only on the explicit flag, otherwise the safe option is first", async () => {

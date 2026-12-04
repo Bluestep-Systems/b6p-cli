@@ -102,6 +102,37 @@ export async function confirmNeverExpires(prompt: NeverExpiresPrompt, yes: boole
 }
 
 /**
+ * Settle whether a token may be made refreshable (`b6p auth token refreshable on`, `create --refreshable`).
+ *
+ * A refreshable token's rotation may set a new expiry, so it can be kept alive for good. The user is
+ * asked, with the safe option (Cancel) first and `{ destructive: true, safeOption }`, so an empty answer or
+ * end of input declines. Under `--yes` it goes ahead with the warning printed (Brendan's ruling,
+ * 2026-12-04): turning it on has to be typed out, as `--expires never` does.
+ * @param alias The token's alias, for the question.
+ * @param yes Whether `--yes` was passed.
+ * @returns whether to go ahead.
+ * @lastreviewed null
+ */
+export async function confirmRefreshable(
+  prompt: NeverExpiresPrompt,
+  alias: string,
+  yes: boolean | undefined
+): Promise<boolean> {
+  const warning = `A refreshable token can be given a new expiry each time it is rotated, so token "${alias}" could stay valid indefinitely. If it leaks, whoever holds it can keep it alive.`;
+  if (yes) {
+    prompt.warn(`${warning} Going ahead because --yes was passed.`);
+    return true;
+  }
+  const cancel = "Cancel";
+  const proceed = "Make it refreshable";
+  const answer = await prompt.confirm(`${warning} Make it refreshable?`, [cancel, proceed], {
+    destructive: true,
+    safeOption: cancel,
+  });
+  return answer === proceed;
+}
+
+/**
  * Settle whether the token b6p itself is using may be revoked.
  *
  * Revoking it locks b6p out until another token is stored, so unlike any other revoke this one asks,
