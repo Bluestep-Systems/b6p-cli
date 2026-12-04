@@ -153,6 +153,13 @@ case and this repo does not.
   the bumped core, not when a PR merges upstream.
 - **Line endings**: repo blobs are LF. On a CRLF checkout a local `format-check` can false-fail on
   every file while CI passes — trust CI, and never commit a mass reformat for line-ending noise.
+- **Release notes**: user-facing release notes live only in the `releases-ai-dev-kit` knowledge base
+  (component `b6p-cli`), written with `/platform-tools:release-notes b6p-cli vX.Y.Z`: never in README
+  changelogs, GitHub Release bodies (those stay the CHANGELOG block), ClickUp or chat. Whoever pushes the
+  version tag and publishes its GitHub Release (that publish also builds the binaries) writes them right
+  after: a release with user-facing changes is not finished until its article
+  is pushed; one with none gets no article. The knowledge base is public: no PR numbers, CU ids or customer
+  names.
 
 Where a guideline is genuinely impractical you may override it, with a `//HUMAN-REVIEW-NEEDED`
 comment saying why and what a human must check.
