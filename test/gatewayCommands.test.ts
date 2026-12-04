@@ -642,6 +642,7 @@ test("refreshable: turning it on for a token with scopes b6p's token lacks is ex
   const on = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "wide"]);
   assert.equal(on.code, 1);
   assert.match(on.stderr, /every scope/);
+  assert.match(on.stderr, /it lacks `kb:manage`/);
   const off = await b6p(["auth", "token", "refreshable", "off", "--tokenid", "wide"]);
   assert.equal(off.code, 0, off.stderr);
 });

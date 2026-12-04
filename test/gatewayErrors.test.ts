@@ -425,8 +425,11 @@ test("refreshable: a not-refreshable rotate says how to turn it on, and an expir
   assert.doesNotMatch(notRefreshable, /not allowed to do this/, "not the generic not-permitted text");
   const unsupported = text(new Err.GatewayRefreshableUnsupportedError("m"));
   assert.match(unsupported, /newer gateway/);
-  const notCovered = text(new Err.GatewayTokenScopeNotCoveredError("m"));
+  const notCovered = text(new Err.GatewayTokenScopeNotCoveredError("m", "registry:push"));
   assert.match(notCovered, /every scope/);
+  assert.match(notCovered, /it lacks `registry:push`/);
+  assert.doesNotMatch(notCovered, /fewer scopes/, "not the mint-time scope-escalation text");
+  assert.doesNotMatch(text(new Err.GatewayTokenScopeNotCoveredError("m", null)), /it lacks/);
   assert.match(notCovered, /b6p auth set/);
   assert.doesNotMatch(notCovered, /not allowed to do this/, "not the generic not-permitted text");
   const tooFar = text(new Err.GatewayTokenExpiryTooFarError("m"));

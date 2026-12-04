@@ -82,6 +82,10 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
         return assertNever(err.reason);
     }
   }
+  if (err instanceof Err.GatewayTokenScopeNotCoveredError) {
+    const lacks = err.scope === null ? "" : ` (it lacks \`${err.scope}\`)`;
+    return `${what}\nThe token b6p is using must hold every scope of the token it changes${lacks}. Run the command with a token that has them all (store it with \`b6p auth set\`), or change the token in the web token page. Turning refreshable off is always allowed.`;
+  }
   if (err instanceof Err.GatewayScopeEscalationError) {
     return `${what}\nA new token can only carry scopes the token b6p holds already has. Ask for fewer scopes, or mint the wider token in the web token page.`;
   }
@@ -129,9 +133,6 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
   }
   if (err instanceof Err.GatewayRefreshableUnsupportedError) {
     return `${what}\nRefreshable tokens need a newer gateway. Until it is updated, create and rotate tokens without --refreshable and --days (rotation then keeps the expiry).`;
-  }
-  if (err instanceof Err.GatewayTokenScopeNotCoveredError) {
-    return `${what}\nThe token b6p is using must hold every scope of the token it changes. Run the command with a token that has them all (store it with \`b6p auth set\`), or change the token in the web token page. Turning refreshable off is always allowed.`;
   }
   if (err instanceof Err.GatewayTokenExpiryTooFarError) {
     return `${what}\nNothing was rotated. b6p counts the days from this computer's clock, and the gateway allows at most 365 days by its own, so this clock may be running ahead. Fix the clock, or pass a shorter --days such as 180.`;
