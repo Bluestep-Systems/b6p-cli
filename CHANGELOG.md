@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] — 2026-12-04
+
 ### Added
 
 - **Internal knowledge-base access** (b6p-core 1.7.0). `b6p kb create` and `b6p kb set` take `--access fleet-supers`
