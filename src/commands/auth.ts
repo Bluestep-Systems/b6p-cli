@@ -3,7 +3,7 @@ import { Err, type GitCredentialSetupStatus } from "@bluestep-systems/b6p-core";
 import { withCore, type CliContext, type GlobalOpts } from "../context";
 import { describeGatewayError } from "../gatewayErrors";
 import { formatTable, printResult, runGateway, writeStdout } from "../gatewayRun";
-import { confirmNeverExpires, confirmRevokeCurrent, parseExpires } from "../tokenExpiry";
+import { confirmNeverExpires, confirmRevokeCurrent, parseExpires, parseRefreshDays } from "../tokenExpiry";
 import { runGitCredentialHelper } from "../gitCredentialHelper";
 import { gitStatusLine } from "../gitSetup";
 import { answerWithCore, offerGitSetup, runRemoveGit, runSetupGit } from "../gitSetupRun";
@@ -201,7 +201,7 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
               tokens.length === 0
                 ? "No tokens."
                 : formatTable(
-                    ["", "ALIAS", "ID", "SCOPES", "CREATED", "EXPIRES", "LAST USED (approx.)"],
+                    ["", "ALIAS", "ID", "SCOPES", "CREATED", "EXPIRES", "REFRESHABLE", "LAST USED (approx.)"],
                     tokens.map((t) => [
                       t.current ? "*" : "",
                       t.alias,
@@ -209,6 +209,7 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
                       t.scopes.join(","),
                       t.createdAt ?? "unknown",
                       t.expired ? `${t.expiresAt} (expired)` : (t.expiresAt ?? "never"),
+                      t.refreshable ? "yes" : "no",
                       t.lastUsedAt ?? "-",
                     ])
                   );
@@ -309,17 +310,32 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
 
   token
     .command("rotate")
-    .description("Replace a token with a new secret (same alias, scopes and lifetime); the old one is revoked at once")
+    .description(
+      "Replace a token with a new secret (same alias, scopes and expiry); the old one is revoked at once. --days gives a refreshable token a new expiry"
+    )
     .requiredOption("--tokenid <alias|id>", "The token's alias or id (see `b6p auth token list`)")
-    .action(async (opts: { tokenid: string }) => {
+    .option(
+      "--days <days>",
+      "Refreshable tokens only: the new secret expires this many days from now (1 to 365, e.g. 30, 90 or 365). Without it the expiry is kept"
+    )
+    .action(async (opts: { tokenid: string; days?: string }) => {
       await withCore(
         globals(),
         async (ctx) => {
+          const days = parseRefreshDays(opts.days);
+          if (days.kind === "invalid") {
+            ctx.fail(days.message);
+            return;
+          }
           await runMinting(ctx, async () => {
-            const r = await ctx.core.gateway.tokens.rotate(opts.tokenid);
+            const r = await ctx.core.gateway.tokens.rotate(
+              opts.tokenid,
+              days.kind === "days" ? { days: days.days } : {}
+            );
             printSecret(ctx, r.token.token);
+            const expiry = r.token.neverExpires ? "It never expires." : `It expires ${r.token.expiresAt}.`;
             ctx.prompt.info(
-              `Rotated token "${r.replaced.alias}": the old secret (id ${r.replaced.id}) is revoked; the new id is ${r.token.id}.`
+              `Rotated token "${r.replaced.alias}": the old secret (id ${r.replaced.id}) is revoked; the new id is ${r.token.id}. ${expiry}`
             );
             if (r.rotatedCurrent) {
               ctx.prompt.info("That was the token b6p is using; the new secret has been stored for b6p.");
@@ -329,6 +345,40 @@ function registerTokenCommands(auth: Command, globals: () => GlobalOpts): void {
           });
         },
         "Rotating token…"
+      );
+    });
+
+  token
+    .command("refreshable <state>")
+    .description(
+      "Turn a token's refreshable flag on or off; a refreshable token's rotation may set a new expiry (`rotate --days`)"
+    )
+    .requiredOption("--tokenid <alias|id>", "The token's alias or id (see `b6p auth token list`)")
+    .action(async (state: string, opts: { tokenid: string }) => {
+      await withCore(
+        globals(),
+        async (ctx) => {
+          const wanted = state.trim().toLowerCase();
+          if (wanted !== "on" && wanted !== "off") {
+            ctx.fail("The state must be on or off.");
+            return;
+          }
+          await runGateway(ctx, async () => {
+            const r = await ctx.core.gateway.tokens.setRefreshable(opts.tokenid, wanted === "on");
+            const now = r.refreshable ? "refreshable" : "not refreshable";
+            // Checked before anything is printed, so --json carries the failure body, not a success one.
+            if (r.refreshable !== (wanted === "on")) {
+              ctx.fail(`The gateway answered that token "${r.alias}" is ${now}, not what was asked.`);
+              return;
+            }
+            const human =
+              r.was === r.refreshable
+                ? `Token "${r.alias}" (id ${r.id}) was already ${now}.`
+                : `Token "${r.alias}" (id ${r.id}) is now ${now}.`;
+            printResult(ctx, human, r);
+          });
+        },
+        "Updating token…"
       );
     });
 }

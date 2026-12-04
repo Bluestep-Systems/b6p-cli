@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Refreshable tokens** (b6p-core, ClickUp CU-1k5g91btqvt; needs web-global contract 6.24.0 on the gateway's side).
+  `b6p auth token rotate --tokenid <alias|id> --days <1-365>` gives a refreshable token's new secret an
+  expiry that many days from now; without `--days` the expiry is kept, as before. The rotation stays idempotent: a
+  lost answer is retried once under the same Idempotency-Key and the same expiry. `b6p auth token refreshable
+  <on|off> --tokenid <alias|id>` turns the flag on or off (a `tokens:self` token may do both). `b6p auth token list`
+  gains a `REFRESHABLE` column, and `refreshable` appears in `list`, `create` and `rotate`'s `--json`. A
+  `--days` for a token that is not refreshable, an expired token and an expiry past the gateway's 365-day cap
+  each fail with their own way out.
+
 ## [1.4.0] — 2026-11-20
 
 ### Added

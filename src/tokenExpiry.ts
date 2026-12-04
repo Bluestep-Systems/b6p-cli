@@ -1,3 +1,5 @@
+import { Gateway } from "@bluestep-systems/b6p-core";
+
 /**
  * The result of reading `--expires`.
  * - `default`: the flag was absent, so the gateway applies its 90-day default.
@@ -118,4 +120,33 @@ export async function confirmRevokeCurrent(prompt: NeverExpiresPrompt, alias: st
     { destructive: true, safeOption: cancel }
   );
   return answer === revoke;
+}
+
+/**
+ * The result of reading `--days` on `b6p auth token rotate`: absent (the expiry is kept), a whole number
+ * of days from 1 to core's `Gateway.MAX_REFRESH_DAYS`, or anything else.
+ * @lastreviewed null
+ */
+export type RefreshDaysChoice =
+  { kind: "keep" } | { kind: "days"; days: number } | { kind: "invalid"; message: string };
+
+/**
+ * Read a `--days` value: a whole number of days from 1 to core's `Gateway.MAX_REFRESH_DAYS` (365), with
+ * or without a trailing `d`.
+ * @param raw The flag's value, or `undefined` when absent.
+ * @lastreviewed null
+ */
+export function parseRefreshDays(raw: string | undefined): RefreshDaysChoice {
+  if (raw === undefined) {
+    return { kind: "keep" };
+  }
+  const match = /^(\d+)d?$/i.exec(raw.trim());
+  const n = match ? Number(match[1]) : NaN;
+  if (!Number.isSafeInteger(n) || n < 1 || n > Gateway.MAX_REFRESH_DAYS) {
+    return {
+      kind: "invalid",
+      message: `--days ${raw} is not understood. Use a whole number of days from 1 to ${Gateway.MAX_REFRESH_DAYS}, such as ${Gateway.REFRESH_DAYS.join(", ")}.`,
+    };
+  }
+  return { kind: "days", days: n };
 }

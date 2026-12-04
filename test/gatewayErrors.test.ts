@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { Err } from "@bluestep-systems/b6p-core";
 import type { GatewayMintedToken } from "@bluestep-systems/b6p-core";
 import { describeGatewayError } from "../src/gatewayErrors";
-import { confirmNeverExpires, parseExpires, type NeverExpiresPrompt } from "../src/tokenExpiry";
+import { confirmNeverExpires, parseExpires, parseRefreshDays, type NeverExpiresPrompt } from "../src/tokenExpiry";
 
 const minted: GatewayMintedToken = {
   id: "1",
@@ -356,4 +356,32 @@ test("an unexpected response without a status may be an unusable marketplace nam
 test("the invalid-argument and unsafe-name cases keep their own words or advice", () => {
   assert.equal(text(new Err.GatewayInvalidArgumentError("The folder is relative.")), "The folder is relative.");
   assert.match(text(new Err.GatewayKnowledgeBaseError("m", "unsafe-name", "x")), /b6p kb pull <ref> <dir>/);
+});
+
+test("refreshable: a not-refreshable rotate says how to turn it on, and an expired one how to replace it", () => {
+  const notRefreshable = text(new Err.GatewayTokenNotRefreshableError("m"));
+  assert.match(notRefreshable, /b6p auth token refreshable --tokenid <alias> on/);
+  assert.match(notRefreshable, /without --days/);
+  assert.doesNotMatch(notRefreshable, /not allowed to do this/, "not the generic not-permitted text");
+  const tooFar = text(new Err.GatewayTokenExpiryTooFarError("m"));
+  assert.match(tooFar, /clock/);
+  assert.match(tooFar, /--days/);
+  assert.doesNotMatch(tooFar, /not allowed to do this/, "not the generic not-permitted text");
+  const expired = text(new Err.GatewayTokenExpiredError("m", "invalid-request"));
+  assert.match(expired, /b6p auth token create/);
+  assert.doesNotMatch(expired, /rejected what was sent/, "not the generic invalid-request text");
+});
+
+test("refreshable: --days takes a whole number from 1 to 365, with or without d, and nothing else", () => {
+  assert.deepEqual(parseRefreshDays(undefined), { kind: "keep" });
+  for (const raw of ["1", "7", "30", "60d", " 90 ", "180D", "365"]) {
+    const r = parseRefreshDays(raw);
+    assert.equal(r.kind, "days", raw);
+  }
+  assert.deepEqual(parseRefreshDays("365d"), { kind: "days", days: 365 });
+  for (const raw of ["0", "366", "30.5", "-30", "", "never", "2027-01-01"]) {
+    const r = parseRefreshDays(raw);
+    assert.equal(r.kind, "invalid", raw);
+    if (r.kind === "invalid") assert.match(r.message, /from 1 to 365/);
+  }
 });

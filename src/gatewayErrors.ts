@@ -105,6 +105,9 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
   if (err instanceof Err.GatewayAccessRefusedError) {
     return `${what}\nThe gateway refused the access setting. It may predate public knowledge bases, or the value was not accepted. Nothing was changed. Try \`--access public\` or \`--access private\` again after the gateway is updated.`;
   }
+  if (err instanceof Err.GatewayTokenExpiredError) {
+    return `${what}\nAn expired token cannot be rotated, refreshable or not. Create a new one with \`b6p auth token create\`, then revoke the expired one with \`b6p auth token revoke --tokenid <alias>\`.`;
+  }
   if (err instanceof Err.GatewayInvalidRequestError) {
     return `${what}\nThe gateway rejected what was sent (a malformed value, a bad alias, a past expiry, an unknown scope or a bad filter). Check the options you passed against \`b6p <command> --help\`; if they look right, try \`b6p check-updates\`.`;
   }
@@ -120,6 +123,12 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
           ? "never expires"
           : `expires ${err.requestedExpiresAt}`;
     return `${what}\nThe new token ${asked}, but the token b6p is using expires ${err.presentingExpiresAt}, and a new token cannot outlive the one that creates it. Pass a --expires before ${err.presentingExpiresAt}, or leave --expires out to get the longest allowed. For a longer-lived token, mint one in the web token page and store it with \`b6p auth set\`.`;
+  }
+  if (err instanceof Err.GatewayTokenNotRefreshableError) {
+    return `${what}\nOnly a refreshable token's rotation can set a new expiry. Turn it on first with \`b6p auth token refreshable --tokenid <alias> on\` (see the REFRESHABLE column of \`b6p auth token list\`), or rotate without --days to keep its expiry.`;
+  }
+  if (err instanceof Err.GatewayTokenExpiryTooFarError) {
+    return `${what}\nNothing was rotated. b6p counts the days from this computer's clock, and the gateway allows at most 365 days by its own, so this clock may be running ahead. Fix the clock, or pass a shorter --days such as 180.`;
   }
   if (err instanceof Err.GatewayRestrictedMintsDisabledError) {
     return `${what}\nToken creation for that scope set is not enabled yet; for now only tokens with just the \`mcp\` scope can be minted. Try again later, or use a token with the scopes you need from the web token page if you have one.`;

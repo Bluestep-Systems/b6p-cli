@@ -157,6 +157,6 @@ test("kb, marketplace and auth token own their gateway verbs", () => {
     "tombstones",
     "purge",
   ]);
-  assert.deepEqual(names(child(child(root, "auth"), "token")), ["list", "create", "revoke", "rotate"]);
+  assert.deepEqual(names(child(child(root, "auth"), "token")), ["list", "create", "revoke", "rotate", "refreshable"]);
   assert.ok(!root.commands.some((c) => c.name() === "token"), "token commands live under `auth`, not at the top");
 });
