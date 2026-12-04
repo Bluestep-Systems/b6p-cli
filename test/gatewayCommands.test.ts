@@ -637,6 +637,31 @@ test("refreshable: list shows the flag, refreshable on/off toggles it, and rotat
   assert.match(badState.stderr, /on or off/);
 });
 
+test("refreshable: turning it on for a token with scopes b6p's token lacks is explained; off still works", async () => {
+  gateway.grantToken("b6pt_e2e_wide_0001", ["kb:manage"], { alias: "wide", id: "tok_wide" });
+  const on = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "wide"]);
+  assert.equal(on.code, 1);
+  assert.match(on.stderr, /every scope/);
+  const off = await b6p(["auth", "token", "refreshable", "off", "--tokenid", "wide"]);
+  assert.equal(off.code, 0, off.stderr);
+});
+
+test("refreshable: a gateway without refreshable tokens refuses --days and refreshable on before sending", async () => {
+  gateway.refreshableServed = false;
+  try {
+    const before = gateway.requests.filter((r) => r.method !== "GET").length;
+    const days = await b6p(["auth", "token", "rotate", "--tokenid", "wide", "--days", "30"]);
+    assert.equal(days.code, 1);
+    assert.match(days.stderr, /newer gateway/);
+    const on = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "wide"]);
+    assert.equal(on.code, 1);
+    assert.match(on.stderr, /newer gateway/);
+    assert.equal(gateway.requests.filter((r) => r.method !== "GET").length, before, "nothing but reads was sent");
+  } finally {
+    gateway.refreshableServed = true;
+  }
+});
+
 test("refreshable: create --refreshable asks first, --yes goes ahead, and the token is minted refreshable", async () => {
   const posts = () => gateway.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/tokens").length;
   const before = posts();

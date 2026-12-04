@@ -18,8 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the default), since it can then be kept alive indefinitely; `--yes` goes ahead with a warning, and a token that is
   already refreshable is not asked about. `b6p auth token list`
   gains a `REFRESHABLE` column, and `refreshable` appears in `list`, `create` and `rotate`'s `--json`. A
-  `--days` for a token that is not refreshable, an expired token and an expiry past the gateway's 365-day cap
-  each fail with their own way out.
+  `--days` for a token that is not refreshable, an expired token, an expiry past the gateway's 365-day cap, turning
+  it on through a token that lacks some of the target's scopes, and a gateway that predates refreshable tokens each
+  fail with their own way out.
 
 ## [1.4.0] — 2026-11-20
 
