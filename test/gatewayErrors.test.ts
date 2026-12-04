@@ -5,7 +5,13 @@ import assert from "node:assert/strict";
 import { Err } from "@bluestep-systems/b6p-core";
 import type { GatewayMintedToken } from "@bluestep-systems/b6p-core";
 import { describeGatewayError } from "../src/gatewayErrors";
-import { confirmNeverExpires, parseExpires, type NeverExpiresPrompt } from "../src/tokenExpiry";
+import {
+  confirmNeverExpires,
+  confirmRefreshable,
+  parseExpires,
+  parseRefreshDays,
+  type NeverExpiresPrompt,
+} from "../src/tokenExpiry";
 
 const minted: GatewayMintedToken = {
   id: "1",
@@ -13,6 +19,7 @@ const minted: GatewayMintedToken = {
   alias: "a",
   scopes: [],
   expiresAt: null,
+  refreshable: false,
   neverExpires: true,
 };
 
@@ -208,6 +215,59 @@ test("parseExpires: default, days, dates, never, and refusals", () => {
   }
 });
 
+test("refreshable on: asks with Cancel first and destructive; --yes goes ahead with a warning", async () => {
+  const asked: { message: string; options: string[]; opts?: { destructive?: boolean; safeOption?: string } }[] = [];
+  const warnings: string[] = [];
+  const make = (answer: (options: string[]) => string | undefined): NeverExpiresPrompt => ({
+    warn: (m) => warnings.push(m),
+    confirm: async (message, options, opts) => {
+      asked.push({ message, options, opts });
+      return answer(options);
+    },
+  });
+  assert.equal(
+    await confirmRefreshable(
+      make(() => undefined),
+      "ci",
+      true
+    ),
+    true
+  );
+  assert.equal(asked.length, 0, "--yes does not ask");
+  assert.match(warnings[0], /--yes/);
+  assert.match(warnings[0], /"ci"/);
+
+  assert.equal(
+    await confirmRefreshable(
+      make((o) => o[0]),
+      "ci",
+      false
+    ),
+    false,
+    "an empty answer declines"
+  );
+  assert.deepEqual(asked[0].options, ["Cancel", "Make it refreshable"]);
+  assert.equal(asked[0].opts?.destructive, true);
+  assert.equal(asked[0].opts?.safeOption, "Cancel");
+  assert.equal(
+    await confirmRefreshable(
+      make((o) => o[1]),
+      "ci",
+      undefined
+    ),
+    true
+  );
+  assert.equal(
+    await confirmRefreshable(
+      make(() => undefined),
+      "ci",
+      undefined
+    ),
+    false,
+    "no match declines"
+  );
+});
+
 test("never-expires: --yes proceeds only on the explicit flag, otherwise the safe option is first", async () => {
   const asked: { options: string[]; opts?: { destructive?: boolean; safeOption?: string } }[] = [];
   const warnings: string[] = [];
@@ -356,4 +416,41 @@ test("an unexpected response without a status may be an unusable marketplace nam
 test("the invalid-argument and unsafe-name cases keep their own words or advice", () => {
   assert.equal(text(new Err.GatewayInvalidArgumentError("The folder is relative.")), "The folder is relative.");
   assert.match(text(new Err.GatewayKnowledgeBaseError("m", "unsafe-name", "x")), /b6p kb pull <ref> <dir>/);
+});
+
+test("refreshable: a not-refreshable rotate says how to turn it on, and an expired one how to replace it", () => {
+  const notRefreshable = text(new Err.GatewayTokenNotRefreshableError("m"));
+  assert.match(notRefreshable, /b6p auth token refreshable --tokenid <alias> on/);
+  assert.match(notRefreshable, /without --days/);
+  assert.doesNotMatch(notRefreshable, /not allowed to do this/, "not the generic not-permitted text");
+  const unsupported = text(new Err.GatewayRefreshableUnsupportedError("m"));
+  assert.match(unsupported, /newer gateway/);
+  const notCovered = text(new Err.GatewayTokenScopeNotCoveredError("m", "registry:push"));
+  assert.match(notCovered, /every scope/);
+  assert.match(notCovered, /it lacks `registry:push`/);
+  assert.doesNotMatch(notCovered, /fewer scopes/, "not the mint-time scope-escalation text");
+  assert.doesNotMatch(text(new Err.GatewayTokenScopeNotCoveredError("m", null)), /it lacks/);
+  assert.match(notCovered, /b6p auth set/);
+  assert.doesNotMatch(notCovered, /not allowed to do this/, "not the generic not-permitted text");
+  const tooFar = text(new Err.GatewayTokenExpiryTooFarError("m"));
+  assert.match(tooFar, /clock/);
+  assert.match(tooFar, /--days/);
+  assert.doesNotMatch(tooFar, /not allowed to do this/, "not the generic not-permitted text");
+  const expired = text(new Err.GatewayTokenExpiredError("m", "invalid-request"));
+  assert.match(expired, /b6p auth token create/);
+  assert.doesNotMatch(expired, /rejected what was sent/, "not the generic invalid-request text");
+});
+
+test("refreshable: --days takes a whole number from 1 to 365, with or without d, and nothing else", () => {
+  assert.deepEqual(parseRefreshDays(undefined), { kind: "keep" });
+  for (const raw of ["1", "7", "30", "60d", " 90 ", "180D", "365"]) {
+    const r = parseRefreshDays(raw);
+    assert.equal(r.kind, "days", raw);
+  }
+  assert.deepEqual(parseRefreshDays("365d"), { kind: "days", days: 365 });
+  for (const raw of ["0", "366", "30.5", "-30", "", "never", "2027-01-01"]) {
+    const r = parseRefreshDays(raw);
+    assert.equal(r.kind, "invalid", raw);
+    if (r.kind === "invalid") assert.match(r.message, /from 1 to 365/);
+  }
 });

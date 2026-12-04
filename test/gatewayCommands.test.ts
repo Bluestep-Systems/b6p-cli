@@ -582,6 +582,142 @@ test("a 400 invalid-request, a bare 403 on a mint and a 503 registry-unavailable
   assert.equal(asJson.code, 0, "the next call works again");
 });
 
+test("refreshable: list shows the flag, refreshable on/off toggles it, and rotate --days sets a new expiry", async () => {
+  gateway.grantToken("b6pt_e2e_refresh_01", ["kb:read"], { alias: "refresh-me", id: "tok_refresh" });
+  const list = await b6p(["auth", "token", "list"]);
+  assert.equal(list.code, 0, list.stderr);
+  assert.match(list.stdout, /REFRESHABLE/);
+  assert.match(list.stdout.split("\n").find((l) => /refresh-me/.test(l)) ?? "", /\bno\b/);
+
+  const refused = await b6p(["auth", "token", "rotate", "--tokenid", "refresh-me", "--days", "90"]);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /refreshable --tokenid <alias> on/);
+
+  const before0 = gateway.requests.filter((r) => r.method === "PATCH").length;
+  const declined = await b6p(["auth", "token", "refreshable", "on", "--tokenid", "refresh-me"], "\n");
+  assert.equal(declined.code, 1, "an empty answer declines");
+  assert.match(declined.stderr, /could stay valid indefinitely/);
+  assert.equal(gateway.requests.filter((r) => r.method === "PATCH").length, before0, "nothing was changed");
+
+  const on = await b6p(["auth", "token", "refreshable", "on", "--tokenid", "refresh-me"], "Make it refreshable\n");
+  assert.equal(on.code, 0, on.stderr);
+  assert.match(on.stdout, /is now refreshable/);
+  // Already on: nothing at risk, so no question (stdin is empty, which would fail a prompt).
+  const again = await b6p(["--json", "auth", "token", "refreshable", "on", "--tokenid", "refresh-me"]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.doesNotMatch(again.stderr, /indefinitely/);
+  assert.deepEqual((({ refreshable, was }) => ({ refreshable, was }))(JSON.parse(again.stdout)), {
+    refreshable: true,
+    was: true,
+  });
+
+  const before = Date.now();
+  const rotated = await b6p(["--json", "auth", "token", "rotate", "--tokenid", "refresh-me", "--days", "365"]);
+  assert.equal(rotated.code, 0, rotated.stderr);
+  const body = JSON.parse(rotated.stdout);
+  const expiry = Date.parse(body.token.expiresAt);
+  assert.ok(Math.abs(expiry - (before + 365 * 86_400_000)) < 60_000, body.token.expiresAt);
+  assert.equal(body.secret, body.token.token);
+
+  const off = await b6p(["auth", "token", "refreshable", "off", "--tokenid", "refresh-me"]);
+  assert.equal(off.code, 0, off.stderr);
+  assert.match(off.stdout, /is now not refreshable/);
+  assert.doesNotMatch(off.stderr, /indefinitely/, "turning it off never asks");
+
+  const yes = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "refresh-me"]);
+  assert.equal(yes.code, 0, yes.stderr);
+  assert.match(yes.stdout, /is now refreshable/);
+  assert.match(yes.stderr, /because --yes was passed/);
+
+  const badDays = await b6p(["auth", "token", "rotate", "--tokenid", "refresh-me", "--days", "400"]);
+  assert.equal(badDays.code, 1);
+  assert.match(badDays.stderr, /from 1 to 365/);
+  const badState = await b6p(["auth", "token", "refreshable", "maybe", "--tokenid", "refresh-me"]);
+  assert.equal(badState.code, 1);
+  assert.match(badState.stderr, /on or off/);
+});
+
+test("refreshable: turning it on for a token with scopes b6p's token lacks is explained; off still works", async () => {
+  gateway.grantToken("b6pt_e2e_wide_0001", ["kb:manage"], { alias: "wide", id: "tok_wide" });
+  const on = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "wide"]);
+  assert.equal(on.code, 1);
+  assert.match(on.stderr, /every scope/);
+  assert.match(on.stderr, /it lacks `kb:manage`/);
+  const off = await b6p(["auth", "token", "refreshable", "off", "--tokenid", "wide"]);
+  assert.equal(off.code, 0, off.stderr);
+});
+
+test("refreshable: a gateway without refreshable tokens refuses --days and refreshable on before sending", async () => {
+  gateway.refreshableServed = false;
+  try {
+    const before = gateway.requests.filter((r) => r.method !== "GET").length;
+    const days = await b6p(["auth", "token", "rotate", "--tokenid", "wide", "--days", "30"]);
+    assert.equal(days.code, 1);
+    assert.match(days.stderr, /newer gateway/);
+    const on = await b6p(["--yes", "auth", "token", "refreshable", "on", "--tokenid", "wide"]);
+    assert.equal(on.code, 1);
+    assert.match(on.stderr, /newer gateway/);
+    assert.equal(gateway.requests.filter((r) => r.method !== "GET").length, before, "nothing but reads was sent");
+  } finally {
+    gateway.refreshableServed = true;
+  }
+});
+
+test("refreshable: create --refreshable asks first, --yes goes ahead, and the token is minted refreshable", async () => {
+  const posts = () => gateway.requests.filter((r) => r.method === "POST" && r.path === "/api/v1/tokens").length;
+  const before = posts();
+  const declined = await b6p(
+    ["auth", "token", "create", "--alias", "refresh-new", "--scopes", "kb:read", "--refreshable"],
+    "\n"
+  );
+  assert.equal(declined.code, 1);
+  assert.match(declined.stderr, /Cancelled: no token was created/);
+  assert.equal(posts(), before, "nothing was minted");
+
+  const yes = await b6p([
+    "--yes",
+    "--json",
+    "auth",
+    "token",
+    "create",
+    "--alias",
+    "refresh-new",
+    "--scopes",
+    "kb:read",
+    "--refreshable",
+  ]);
+  assert.equal(yes.code, 0, yes.stderr);
+  const body = JSON.parse(yes.stdout);
+  assert.equal(body.refreshable, true);
+  assert.equal(JSON.parse(gateway.requests.filter((r) => r.method === "POST").at(-1)?.body ?? "{}").refreshable, true);
+
+  const plain = await b6p(["--json", "auth", "token", "create", "--alias", "plain-new", "--scopes", "kb:read"]);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.equal(JSON.parse(plain.stdout).refreshable, false);
+  assert.equal(
+    JSON.parse(gateway.requests.filter((r) => r.method === "POST").at(-1)?.body ?? "{}").refreshable,
+    undefined
+  );
+});
+
+test("refreshable: a gateway answering the opposite state fails, and --json carries the failure body", async () => {
+  gateway.grantToken("b6pt_e2e_flip_0001", ["kb:read"], { alias: "flip", id: "tok_flip" });
+  gateway.route({
+    method: "PATCH",
+    prefix: "/api/v1/tokens/tok_flip",
+    scope: "tokens:self",
+    handler: (_req, res) => {
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ id: "tok_flip", refreshable: false }));
+    },
+  });
+  const r = await b6p(["--yes", "--json", "auth", "token", "refreshable", "on", "--tokenid", "flip"]);
+  assert.equal(r.code, 1);
+  const body = JSON.parse(r.stdout);
+  assert.match(JSON.stringify(body.error), /not what was asked/);
+  assert.equal(body.refreshable, undefined, "no success body");
+});
+
 test("an off-contract create still shows the minted secret once, then fails", async () => {
   const fresh = "b6pt_e2e_fresh_0002";
   gateway.grantToken(fresh, ["kb:read", "tokens:self"], { alias: "fresh" });

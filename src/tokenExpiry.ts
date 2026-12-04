@@ -1,3 +1,5 @@
+import { Gateway } from "@bluestep-systems/b6p-core";
+
 /**
  * The result of reading `--expires`.
  * - `default`: the flag was absent, so the gateway applies its 90-day default.
@@ -100,6 +102,37 @@ export async function confirmNeverExpires(prompt: NeverExpiresPrompt, yes: boole
 }
 
 /**
+ * Settle whether a token may be made refreshable (`b6p auth token refreshable on`, `create --refreshable`).
+ *
+ * A refreshable token's rotation may set a new expiry, so it can be kept alive for good. The user is
+ * asked, with the safe option (Cancel) first and `{ destructive: true, safeOption }`, so an empty answer or
+ * end of input declines. Under `--yes` it goes ahead with the warning printed (Brendan's ruling,
+ * 2026-12-04): turning it on has to be typed out, as `--expires never` does.
+ * @param alias The token's alias, for the question.
+ * @param yes Whether `--yes` was passed.
+ * @returns whether to go ahead.
+ * @lastreviewed null
+ */
+export async function confirmRefreshable(
+  prompt: NeverExpiresPrompt,
+  alias: string,
+  yes: boolean | undefined
+): Promise<boolean> {
+  const warning = `A refreshable token can be given a new expiry each time it is rotated, so token "${alias}" could stay valid indefinitely. If it leaks, whoever holds it can keep it alive.`;
+  if (yes) {
+    prompt.warn(`${warning} Going ahead because --yes was passed.`);
+    return true;
+  }
+  const cancel = "Cancel";
+  const proceed = "Make it refreshable";
+  const answer = await prompt.confirm(`${warning} Make it refreshable?`, [cancel, proceed], {
+    destructive: true,
+    safeOption: cancel,
+  });
+  return answer === proceed;
+}
+
+/**
  * Settle whether the token b6p itself is using may be revoked.
  *
  * Revoking it locks b6p out until another token is stored, so unlike any other revoke this one asks,
@@ -118,4 +151,33 @@ export async function confirmRevokeCurrent(prompt: NeverExpiresPrompt, alias: st
     { destructive: true, safeOption: cancel }
   );
   return answer === revoke;
+}
+
+/**
+ * The result of reading `--days` on `b6p auth token rotate`: absent (the expiry is kept), a whole number
+ * of days from 1 to core's `Gateway.MAX_REFRESH_DAYS`, or anything else.
+ * @lastreviewed null
+ */
+export type RefreshDaysChoice =
+  { kind: "keep" } | { kind: "days"; days: number } | { kind: "invalid"; message: string };
+
+/**
+ * Read a `--days` value: a whole number of days from 1 to core's `Gateway.MAX_REFRESH_DAYS` (365), with
+ * or without a trailing `d`.
+ * @param raw The flag's value, or `undefined` when absent.
+ * @lastreviewed null
+ */
+export function parseRefreshDays(raw: string | undefined): RefreshDaysChoice {
+  if (raw === undefined) {
+    return { kind: "keep" };
+  }
+  const match = /^(\d+)d?$/i.exec(raw.trim());
+  const n = match ? Number(match[1]) : NaN;
+  if (!Number.isSafeInteger(n) || n < 1 || n > Gateway.MAX_REFRESH_DAYS) {
+    return {
+      kind: "invalid",
+      message: `--days ${raw} is not understood. Use a whole number of days from 1 to ${Gateway.MAX_REFRESH_DAYS}, such as ${Gateway.REFRESH_DAYS.join(", ")}.`,
+    };
+  }
+  return { kind: "days", days: n };
 }
