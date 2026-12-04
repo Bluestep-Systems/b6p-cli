@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] — 2026-12-04
+
 ### Added
 
 - **Refreshable tokens** (b6p-core 1.6.0, ClickUp CU-1k5g91btqvt; needs web-global contract 6.24.0 on the gateway's side).
