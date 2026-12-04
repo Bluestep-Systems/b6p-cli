@@ -3,6 +3,7 @@ import { Err } from "@bluestep-systems/b6p-core";
 import type {
   GatewayKnowledgeBase,
   GatewayKnowledgeBaseAccess,
+  GatewayKnowledgeBaseAccessKind,
   GatewayKnowledgeBaseDetail,
   GatewayKnowledgeBaseStatus,
 } from "@bluestep-systems/b6p-core";
@@ -42,16 +43,42 @@ export function statusNotes(list: GatewayKnowledgeBase[]): string[] {
 }
 
 /**
- * Parse a `--access` value. `undefined` is "not given".
+ * Every `--access` value b6p accepts, exactly as core sends it. Typed against core's kind so that a kind core
+ * adds is a compile error here until it is listed (and described in {@link ACCESS_HELP}).
+ * @lastreviewed null
+ */
+const ACCESS_KINDS: Record<GatewayKnowledgeBaseAccessKind, true> = {
+  public: true,
+  private: true,
+  "fleet-supers": true,
+  supers: true,
+};
+
+/**
+ * Who reads a knowledge base of each access, in plain words, for `--help`.
+ * @lastreviewed null
+ */
+const ACCESS_HELP =
+  "public (anyone, signed out, may read it), private (the default), fleet-supers (BlueStep staff, the fleet supers, only) or supers (BlueStep staff and reseller supers). Do not set fleet-supers or supers until the gateway in that environment enforces them; the gateway only accepts them when the knowledge base is created";
+
+/**
+ * Parse a `--access` value, which is matched exactly (lower case). `undefined` is "not given".
  * @lastreviewed null
  */
 export function parseAccess(
   raw: string | undefined
-): { ok: true; access: "public" | "private" | undefined } | { ok: false; message: string } {
-  if (raw === undefined || raw === "public" || raw === "private") {
-    return { ok: true, access: raw };
+): { ok: true; access: GatewayKnowledgeBaseAccessKind | undefined } | { ok: false; message: string } {
+  if (raw === undefined) {
+    return { ok: true, access: undefined };
   }
-  return { ok: false, message: `--access ${raw} is not understood. Use public or private.` };
+  if (Object.hasOwn(ACCESS_KINDS, raw)) {
+    return { ok: true, access: raw as GatewayKnowledgeBaseAccessKind };
+  }
+  const kinds = Object.keys(ACCESS_KINDS);
+  return {
+    ok: false,
+    message: `--access ${raw} is not understood. Use ${kinds.slice(0, -1).join(", ")} or ${kinds[kinds.length - 1]}.`,
+  };
 }
 
 /**
@@ -100,7 +127,7 @@ export function accessText(access: GatewayKnowledgeBaseAccess | undefined): stri
   if (access === undefined) {
     return "not reported (the gateway predates public knowledge bases)";
   }
-  return access.kind === "unknown" ? "unknown (a kind this version does not know; treat it as private)" : access.kind;
+  return access.kind === "unknown" ? "unknown (a kind this version does not know; update b6p)" : access.kind;
 }
 
 /**
@@ -124,11 +151,11 @@ export function describeDetail(d: GatewayKnowledgeBaseDetail): string {
 function unconfirmedAccess(
   ctx: CliContext,
   d: GatewayKnowledgeBaseDetail,
-  asked: "public" | "private" | undefined
+  asked: GatewayKnowledgeBaseAccessKind | undefined
 ): void {
   if (asked !== undefined && d.access === undefined) {
     ctx.fail(
-      `The gateway did not report ${d.ref}'s access, so b6p cannot say it is ${asked}. It may predate public knowledge bases; check with \`b6p kb list\` after it is updated.`
+      `The gateway did not report ${d.ref}'s access, so b6p cannot say it is ${asked}. It may predate that access; check with \`b6p kb list\` after it is updated.`
     );
   }
 }
@@ -238,7 +265,7 @@ export function registerKbCommands(program: Command): void {
     .description("Register a global knowledge base (needs kb:manage and a super user)")
     .option("--title <title>", "Its title (default: the name)")
     .option("--live-branch <branch>", "Its live branch (default: main)")
-    .option("--access <access>", "public (anyone, signed out, may read it) or private (the default)")
+    .option("--access <access>", ACCESS_HELP)
     .option("--confirm-public", "Go ahead with --access public without asking (--yes alone never does)")
     .action(
       async (name: string, opts: { title?: string; liveBranch?: string; access?: string; confirmPublic?: boolean }) => {
@@ -253,16 +280,20 @@ export function registerKbCommands(program: Command): void {
             if (access.access === "public" && !(await confirmPublic(ctx, name, opts.confirmPublic))) {
               return;
             }
-            await runGateway(ctx, async () => {
-              const created = await ctx.core.gateway.kb.create({
-                name,
-                title: opts.title,
-                liveBranch: opts.liveBranch,
-                ...(access.access === undefined ? {} : { access: { kind: access.access } }),
-              });
-              printResult(ctx, `Created ${created.ref}\n${describeDetail(created)}`, { knowledgeBase: created });
-              unconfirmedAccess(ctx, created, access.access);
-            });
+            await runGateway(
+              ctx,
+              async () => {
+                const created = await ctx.core.gateway.kb.create({
+                  name,
+                  title: opts.title,
+                  liveBranch: opts.liveBranch,
+                  ...(access.access === undefined ? {} : { access: { kind: access.access } }),
+                });
+                printResult(ctx, `Created ${created.ref}\n${describeDetail(created)}`, { knowledgeBase: created });
+                unconfirmedAccess(ctx, created, access.access);
+              },
+              { access: access.access }
+            );
           },
           "Creating knowledge base…"
         );
@@ -275,7 +306,7 @@ export function registerKbCommands(program: Command): void {
     )
     .option("--title <title>", "A new title")
     .option("--live-branch <branch>", "A new live branch")
-    .option("--access <access>", "public (anyone, signed out, may read it) or private")
+    .option("--access <access>", ACCESS_HELP)
     .option("--confirm-public", "Go ahead with --access public without asking (--yes alone never does)")
     .action(
       async (name: string, opts: { title?: string; liveBranch?: string; access?: string; confirmPublic?: boolean }) => {
@@ -291,36 +322,42 @@ export function registerKbCommands(program: Command): void {
               ctx.fail("Nothing to change. Pass at least one of --title, --live-branch or --access.");
               return;
             }
-            await runGateway(ctx, async () => {
-              const { kb: detail, etag } = await ctx.core.gateway.kb.read(name);
-              const want = {
-                title: opts.title !== undefined && opts.title !== detail.title ? opts.title : undefined,
-                liveBranch:
-                  opts.liveBranch !== undefined && opts.liveBranch !== detail.liveBranch ? opts.liveBranch : undefined,
-                access:
-                  access.access !== undefined && access.access !== detail.access?.kind ? access.access : undefined,
-              };
-              if (want.title === undefined && want.liveBranch === undefined && want.access === undefined) {
-                printResult(ctx, `${detail.ref} is already as asked; nothing changed.\n${describeDetail(detail)}`, {
-                  knowledgeBase: detail,
-                  changed: false,
+            await runGateway(
+              ctx,
+              async () => {
+                const { kb: detail, etag } = await ctx.core.gateway.kb.read(name);
+                const want = {
+                  title: opts.title !== undefined && opts.title !== detail.title ? opts.title : undefined,
+                  liveBranch:
+                    opts.liveBranch !== undefined && opts.liveBranch !== detail.liveBranch
+                      ? opts.liveBranch
+                      : undefined,
+                  access:
+                    access.access !== undefined && access.access !== detail.access?.kind ? access.access : undefined,
+                };
+                if (want.title === undefined && want.liveBranch === undefined && want.access === undefined) {
+                  printResult(ctx, `${detail.ref} is already as asked; nothing changed.\n${describeDetail(detail)}`, {
+                    knowledgeBase: detail,
+                    changed: false,
+                  });
+                  return;
+                }
+                if (want.access === "public" && !(await confirmPublic(ctx, detail.name, opts.confirmPublic))) {
+                  return;
+                }
+                const changed = await ctx.core.gateway.kb.update(detail.id, etag, {
+                  title: want.title,
+                  liveBranch: want.liveBranch,
+                  ...(want.access === undefined ? {} : { access: { kind: want.access } }),
                 });
-                return;
-              }
-              if (want.access === "public" && !(await confirmPublic(ctx, detail.name, opts.confirmPublic))) {
-                return;
-              }
-              const changed = await ctx.core.gateway.kb.update(detail.id, etag, {
-                title: want.title,
-                liveBranch: want.liveBranch,
-                ...(want.access === undefined ? {} : { access: { kind: want.access } }),
-              });
-              printResult(ctx, `Updated ${changed.ref}\n${describeDetail(changed)}`, {
-                knowledgeBase: changed,
-                changed: true,
-              });
-              unconfirmedAccess(ctx, changed, want.access);
-            });
+                printResult(ctx, `Updated ${changed.ref}\n${describeDetail(changed)}`, {
+                  knowledgeBase: changed,
+                  changed: true,
+                });
+                unconfirmedAccess(ctx, changed, want.access);
+              },
+              { access: access.access }
+            );
           },
           "Changing knowledge base…"
         );

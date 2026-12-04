@@ -255,7 +255,7 @@ test("kb create --access private needs no question, and a bad --access is refuse
   seen = [];
   const bad = await b6p(["kb", "create", "guides", "--access", "world"]);
   assert.equal(bad.code, 1);
-  assert.match(bad.stderr, /--access world is not understood\. Use public or private/);
+  assert.match(bad.stderr, /--access world is not understood\. Use public, private, fleet-supers or supers/);
   assert.equal(seen.length, 0);
 });
 
@@ -363,7 +363,7 @@ test("kb set never sends access unless --access was given, and an unknown kind s
   seen = [];
   const same = await b6p(["kb", "set", "docs", "--title", "New"]);
   assert.match(same.stdout, /already as asked/);
-  assert.match(same.stdout, /treat it as private/);
+  assert.match(same.stdout, /update b6p/);
   assert.equal(seen.filter((s) => s.method === "PATCH").length, 0);
 
   seen = [];
@@ -382,4 +382,43 @@ test("a gateway that sends no access back is reported as not reported, and an ac
   const plain = await b6p(["kb", "create", "plain"]);
   assert.equal(plain.code, 0, plain.stderr);
   assert.match(plain.stdout, /access: not reported/);
+});
+
+test("kb create --access fleet-supers and supers send the kind with no confirmation and print it by name", async () => {
+  for (const kind of ["fleet-supers", "supers"]) {
+    seen = [];
+    const r = await b6p(["kb", "create", `int-${kind}`, "--access", kind]);
+    assert.equal(r.code, 0, r.stderr);
+    assert.deepEqual(seen[0].body, { name: `int-${kind}`, access: { kind } });
+    assert.match(r.stdout, new RegExp(`access: ${kind}`));
+  }
+  seen = [];
+  const bad = await b6p(["kb", "create", "x", "--access", "Supers"]);
+  assert.equal(bad.code, 1);
+  assert.equal(seen.length, 0);
+});
+
+test("kb set --access fleet-supers sends it with no confirmation; the gateway's refusal is shown, not pre-checked", async () => {
+  const ok = await b6p(["kb", "set", "docs", "--access", "fleet-supers"]);
+  assert.equal(ok.code, 0, ok.stderr);
+  assert.deepEqual(seen.find((s) => s.method === "PATCH")?.body, { access: { kind: "fleet-supers" } });
+  assert.match(ok.stdout, /access: fleet-supers/);
+
+  seen = [];
+  row.access = "private";
+  patchFailure = { status: 400, body: { error: "invalid-request", message: "Cannot change an existing knowledge base to supers" } };
+  const refused = await b6p(["kb", "set", "docs", "--access", "supers"]);
+  assert.equal(refused.code, 1);
+  assert.equal(seen.filter((s) => s.method === "PATCH").length, 1, "the CLI sent it; it did not pre-check");
+  assert.match(refused.stderr, /Cannot change an existing knowledge base to supers/);
+  assert.ok(refused.stderr.includes("Cannot change an existing knowledge base to supers\n"));
+  assert.match(refused.stderr, /If this server predates `--access supers`/);
+  assert.equal(row.access, "private");
+});
+
+test("kb set --access supers: a 503 registry-unavailable says the outcome is uncertain", async () => {
+  patchFailure = { status: 503, body: { error: "registry-unavailable", message: "The registry did not answer" } };
+  const r = await b6p(["kb", "set", "docs", "--access", "supers"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /not known whether the change was made/);
 });

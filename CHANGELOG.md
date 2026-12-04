@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Internal knowledge-base access** (b6p-core 1.7.0). `b6p kb create` and `b6p kb set` take `--access fleet-supers`
+  (BlueStep staff, the fleet supers, only) and `--access supers` (BlueStep staff and reseller supers), besides
+  `public` and `private`; the value is matched exactly, in lower case. They need no extra confirmation. The gateway
+  accepts them only at create and refuses a change to one on an existing knowledge base; b6p shows that refusal as it
+  is. `kb create` and `kb set` print the new kinds by name, and an access this version does not know prints as
+  `unknown`. Do not set these kinds until the gateway in that environment enforces them.
+- A refused access leads with the server's own message and adds a conditional hint to update the gateway. A 503 from
+  web-global on an access change says it is not known whether the change was made, and how to check.
+
 ## [1.5.0] — 2026-12-04
 
 ### Added
