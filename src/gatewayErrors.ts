@@ -304,6 +304,30 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
         return assertNever(err.reason);
     }
   }
+  if (err instanceof Err.GatewayKbPageError) {
+    switch (err.reason) {
+      case "bad-page":
+        return `${what}\nName a page inside the knowledge base, like \`README.md\`, \`Deployment\` or \`Deployment/Ring rollout.md\`: no leading /, no .., no backslash.`;
+      case "not-found":
+        return err.source === "clone"
+          ? `${what}\nCheck the page's name and letter case, or update the clone with \`b6p kb pull\`.`
+          : `${what}\nThe gateway has no such page, or none you may see. Check the page's name and letter case; a clone is not read after a not-found.`;
+      case "no-clone":
+        return err.gatewayReason === "no-route"
+          ? `${what}\nThe gateway serves pages only for Docs and the internal knowledge bases; read this one from a clone: \`b6p kb pull <ref> <dir>\`, then pass \`--clone <dir>\`.`
+          : `${what}\nPass \`--clone <dir>\` with a clone made by \`b6p kb pull\` to read the page from it, or fix the gateway problem (\`b6p auth status --check\`).`;
+      case "no-fallback":
+        return `${what}\nDrop \`--no-fallback\` to read the page from a clone, or fix the gateway problem (\`b6p auth status --check\`).`;
+      case "not-a-clone":
+        return `${what}\nPass \`--clone <dir>\` with a folder made by \`b6p kb pull\` for this knowledge base.`;
+      case "clone-mismatch":
+        return `${what}\nPass \`--clone <dir>\` with a clone of this knowledge base (\`b6p kb pull <ref> <dir>\` makes one).`;
+      case "clone-refused":
+        return `${what}\nOpen the file the link points to yourself if you trust it; b6p reads only plain files.`;
+      default:
+        return assertNever(err.reason);
+    }
+  }
   if (err instanceof Err.GatewayKnowledgeBaseError) {
     switch (err.reason) {
       case "bad-ref":

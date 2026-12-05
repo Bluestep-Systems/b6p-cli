@@ -90,6 +90,24 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   rejections from core's background cache hydration, stream errors of any code, extra flags, a too-old Node), and
   the token never reaches stderr or a log. It runs `withCore` with `quiet`, so no spinner, prompt or JSON body. Setup, status and the pull hints'
   wording is in [src/gitSetup.ts](src/gitSetup.ts); what is set up and why is core's.
+- **`b6p auth mcp-headers` is run by an MCP client, not people** (hidden; Claude Code's `headersHelper`, Codex's
+  `http_headers_helper`). [src/index.ts](src/index.ts) recognises every command line whose first two non-flag words are
+  `auth mcp-headers` (`mcpHeadersHelperArgs`; root flags such as `--json` or `--help` before or between them included)
+  and runs `runMcpHeadersHelper` ([src/mcpHeadersHelper.ts](src/mcpHeadersHelper.ts)) before Commander and before
+  `main()`'s stdout handler, so a closed stdout exits `1`, never `0`. Its stdout is exactly `{"Authorization":"Bearer …"}` from `core.gateway.mcpHeaders` (offline, the URL from
+  `CLAUDE_CODE_MCP_SERVER_URL` or `--url` held to the gateway's origin by core) and nothing else. Unlike
+  `git-credential` it exits `1` on every failure (never `{}` with `0`, which would connect unauthenticated), with one
+  fixed line from `MCP_HEADERS_LINES` on stderr (a failed stdout write too): never an error message, an argument or the
+  environment. A TTY on
+  stdout is refused before the token store is opened. Its core session is `silent` (`withCore`'s `silent`, core's
+  `B6PProviders.silent`): core writes no log line or progress. Root flags are ignored. Why a token is refused is
+  `b6p auth status --check`'s to say ([src/authCheck.ts](src/authCheck.ts), over `core.gateway.mcpCheck` alone: its
+  verdict, row and `scopes` come from one token read, so the CLI never adds a second gateway call to it), since
+  Claude Code shows the helper's stderr nowhere.
+- **`b6p kb read` prints the page untouched** (`writeStdout`, no newline added) and one stderr line saying where it
+  came from (`readSourceLine`). Routes, page rules, the clone checks and "a 404 is final" are core's
+  (`core.gateway.kb.readPage`); the CLI only picks the default clone (`~/.bluestep/<name>` when it exists) and words
+  `GatewayKbPageError` in [src/gatewayErrors.ts](src/gatewayErrors.ts).
 - **A deploy config with an unknown key is refused by name** before anything is pushed
   (`deployConfigKeyProblem` in [src/deployRun.ts](src/deployRun.ts)), at the top level and in each
   target. Adding a config key means adding it to `DEPLOY_CONFIG_KEYS` / `DEPLOY_TARGET_KEYS`.

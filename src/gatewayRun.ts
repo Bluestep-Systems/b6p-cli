@@ -26,6 +26,15 @@ export async function runGateway(
       // Under --json, say why in fields as well as prose; a script should not parse the sentence.
       ctx.emitJson({ error: text, errors: [text], code: err.code, reason: err.reason, scope: err.scope });
     }
+    if (err instanceof Err.GatewayKbPageError) {
+      ctx.emitJson({
+        error: text,
+        errors: [text],
+        reason: err.reason,
+        gatewayReason: err.gatewayReason,
+        source: err.source,
+      });
+    }
     if (err instanceof Err.GatewayLiveBranchUnprotectedError) {
       ctx.emitJson({ error: text, errors: [text], code: err.code });
     }
