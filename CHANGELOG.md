@@ -7,6 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] — 2026-12-05
+
+Requires b6p-core 1.8.1 (bundled).
+
+### Added
+
+- **`b6p kb read <ref> [page]`** prints one knowledge-base page on stdout, untouched, and says on
+  stderr where it came from. Docs is read from the gateway with no token; the internal knowledge bases
+  (`fleet-supers`, `supers`) with the stored token. When the gateway cannot answer with the page (no token, the
+  token refused, unreachable, an unexpected answer, or a knowledge base whose pages it serves at no address), the
+  page is read from a clone of that knowledge base at its head commit: `--clone <dir>`, or `~/.bluestep/<name>` when
+  it exists. `--no-fallback` never reads a clone. A not-found is final: no clone is read after one. `--json` prints
+  the page with its source, commit and why a clone was read; a failure's body carries `reason`, `gatewayReason` and
+  `source`.
+- **`b6p auth mcp-headers`**, for MCP clients: Claude Code's `headersHelper` and Codex's `http_headers_helper` run it
+  to get the gateway's `Authorization` header from b6p's stored token, so no `B6PT_TOKEN` environment variable is
+  needed. It prints only the header JSON, refuses a terminal, gives the token only for the gateway's own address,
+  and exits 1 with one fixed line on stderr on any failure (a closed stdout included). Root flags before or around
+  it (`--json`, `--help`, `--version`) still reach it. Core runs silent for it, so no warning of core's (a malformed
+  cache entry, say) reaches stderr. Hidden from help.
+- **`b6p auth status --check`** asks the gateway whether it takes the stored token for BlueStep's tools: live, with
+  the `mcp` and `kb:read` scopes, and (with `tokens:self`) when it expires and whether it is refreshable. It exits 1
+  when not, saying why; `--json` adds a `check` field. The verdict, the token's row and both scopes come from one
+  read of the stored token (core's check). The suggested rotate command quotes the alias for your shell.
+  `b6p auth status` without it stays offline.
+
+### Changed
+
+- The README no longer says the BlueStep AI tools read the token from `B6PT_TOKEN`: b6p is the one place it is kept.
+
+### Fixed
+
+- On a terminal, the spinner no longer erases the line after it has already been cleared, which wiped the last
+  line of output that had no newline (a page printed by `kb read`).
+
 ## [1.6.0] — 2026-12-04
 
 ### Added

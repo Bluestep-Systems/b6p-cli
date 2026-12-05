@@ -124,11 +124,11 @@ test("auth exposes a non-prompting status verb", () => {
   const auth = child(program(), "auth");
   assert.deepEqual(
     auth.commands.map((c) => c.name()).filter((n) => n !== "help"),
-    ["set", "status", "setup-git", "git-credential", "clear", "token"]
+    ["set", "status", "setup-git", "git-credential", "mcp-headers", "clear", "token"]
   );
 });
 
-test("auth git-credential is registered but hidden from help; setup-git is shown", () => {
+test("auth git-credential and mcp-headers are registered but hidden from help; setup-git is shown", () => {
   // git runs `b6p auth git-credential get|store|erase`; a person never types it.
   const auth = child(program(), "auth");
   const visible = auth
@@ -136,6 +136,9 @@ test("auth git-credential is registered but hidden from help; setup-git is shown
     .visibleCommands(auth)
     .map((c) => c.name());
   assert.ok(!visible.includes("git-credential"), "git-credential must not be listed in `b6p auth --help`");
+  // An MCP client runs `b6p auth mcp-headers`; a person never types it.
+  assert.ok(!visible.includes("mcp-headers"), "mcp-headers must not be listed in `b6p auth --help`");
+  assert.ok(child(auth, "status").options.some((o) => o.long === "--check"));
   assert.ok(visible.includes("setup-git"));
   assert.ok(child(auth, "setup-git").options.some((o) => o.long === "--remove"));
 });
@@ -143,7 +146,10 @@ test("auth git-credential is registered but hidden from help; setup-git is shown
 test("kb, marketplace and auth token own their gateway verbs", () => {
   const names = (c: Command) => c.commands.map((x) => x.name()).filter((n) => n !== "help");
   const root = program();
-  assert.deepEqual(names(child(root, "kb")), ["list", "pull", "push", "create", "set"]);
+  assert.deepEqual(names(child(root, "kb")), ["list", "pull", "read", "push", "create", "set"]);
+  const read = child(child(root, "kb"), "read");
+  assert.ok(read.options.some((o) => o.long === "--clone"));
+  assert.ok(read.options.some((o) => o.long === "--no-fallback"));
   assert.deepEqual(names(child(root, "marketplace")), [
     "list",
     "pull",

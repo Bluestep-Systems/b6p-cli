@@ -22,6 +22,12 @@ export type GlobalOpts = {
   json?: boolean;
   verbose?: boolean;
   quiet?: boolean;
+  /**
+   * Not a flag: a session that writes nothing of core's own (core's `silent`: no log line, no progress), for the
+   * MCP header helper, whose stderr carries only its fixed lines.
+   * @lastreviewed null
+   */
+  silent?: boolean;
 };
 
 /**
@@ -125,6 +131,7 @@ export async function withCore<T>(
   const persistence = new SharedFilePersistence(undefined, new WindowsRestartManagerLockDiagnoser());
   await migrateLegacyDotfiles(persistence);
   const core = new B6PCore({
+    silent: globalOpts.silent === true,
     fs: new NodeFileSystem(),
     persistence,
     prompt,

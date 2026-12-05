@@ -3,15 +3,24 @@ import { buildProgram } from "./program";
 import { exitCodeOnEpipe, reportFatal } from "./fatal";
 import { isGitCredentialHelperArgv, runGitCredentialHelper } from "./gitCredentialHelper";
 import { answerWithCore } from "./gitSetupRun";
+import { mcpHeadersHelperArgs, mcpHeadersWithCore, runMcpHeadersHelper } from "./mcpHeadersHelper";
 
 // Replaced at build time by esbuild's `define` with the package.json version.
 declare const __B6P_VERSION__: string;
+
+const mcpHeadersArgs = mcpHeadersHelperArgs(process.argv);
 
 if (isGitCredentialHelperArgv(process.argv)) {
   // git calling b6p as its credential helper (`b6p auth git-credential <action>`). Run before
   // Commander parses anything, so no `--help`, `--version` or flag error can print or exit non-zero,
   // and with its own stream and process handlers in place of the ones below.
   void runGitCredentialHelper(process.argv[4], answerWithCore);
+} else if (mcpHeadersArgs !== null) {
+  // An MCP client (Claude Code's headersHelper, Codex's http_headers_helper) asking for the gateway's
+  // Authorization header, root flags before it or not. Run before Commander and before main()'s handlers for the
+  // same reasons: stdout carries the header JSON and nothing else (no help, no version), and every failure, a
+  // closed stdout included, is one fixed stderr line and exit 1.
+  void runMcpHeadersHelper(mcpHeadersWithCore, mcpHeadersArgs);
 } else {
   main();
 }

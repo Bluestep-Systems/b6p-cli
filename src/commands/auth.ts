@@ -13,6 +13,8 @@ import {
 import { runGitCredentialHelper } from "../gitCredentialHelper";
 import { gitStatusLine } from "../gitSetup";
 import { answerWithCore, offerGitSetup, runRemoveGit, runSetupGit } from "../gitSetupRun";
+import { mcpHeadersWithCore, runMcpHeadersHelper } from "../mcpHeadersHelper";
+import { describeAuthCheck, runAuthCheck } from "../authCheck";
 
 /**
  * Shown before delegating to the core credential prompt.
@@ -72,29 +74,54 @@ export function registerAuthCommands(program: Command): void {
 
   auth
     .command("status")
-    .description("Report whether an access token is stored, and whether git is set up to use it")
-    .action(async () => {
-      await withCore(globals(), async ({ core, prompt, emitJson }) => {
-        // hasCredentials() never prompts, so this stays safe to run unattended.
-        // It reports whether a *well-formed* token is stored — core validates the
-        // envelope (JSON, `scheme: "bearer"`, non-empty token) and nothing more.
-        // It cannot tell you the token is still valid on the server, so a `true`
-        // here is "something is configured", not "this will authenticate".
-        const authenticated = await core.auth.hasCredentials();
-        // git's credential helper: set up, not set up (and why), or git cannot be checked. A
-        // negative answer here is a report too, never a failure.
-        let git: GitCredentialSetupStatus | { error: string };
-        try {
-          git = await core.gitCredential.setupStatus({ cwd: process.cwd() });
-        } catch (err) {
-          // Never fail `auth status` over git: scripts branch on its answer, not its exit code.
-          git = { error: err instanceof Error ? err.message : String(err) };
-        }
-        emitJson({ authenticated, git: "error" in git ? git : { ...git, error: null } });
-        // Reporting "no" is this command working correctly, so it stays exit 0.
-        prompt.info(authenticated ? "Access token stored." : "No access token stored — run `b6p auth set`.");
-        prompt.info(gitStatusLine(git));
-      });
+    .description(
+      "Report whether an access token is stored, and whether git is set up to use it (never prompts); --check also asks the gateway"
+    )
+    .option(
+      "--check",
+      "Also ask the gateway whether it takes the token: live, with the mcp and kb:read scopes, its expiry and whether it is refreshable. Exits 1 when not"
+    )
+    .action(async (opts: { check?: boolean }) => {
+      await withCore(
+        globals(),
+        async (ctx) => {
+          const { core, prompt, emitJson } = ctx;
+          // hasCredentials() never prompts, so this stays safe to run unattended.
+          // It reports whether a *well-formed* token is stored — core validates the
+          // envelope (JSON, `scheme: "bearer"`, non-empty token) and nothing more.
+          // It cannot tell you the token is still valid on the server, so a `true`
+          // here is "something is configured", not "this will authenticate". `--check` asks the gateway.
+          const authenticated = await core.auth.hasCredentials();
+          // git's credential helper: set up, not set up (and why), or git cannot be checked. A
+          // negative answer here is a report too, never a failure.
+          let git: GitCredentialSetupStatus | { error: string };
+          try {
+            git = await core.gitCredential.setupStatus({ cwd: process.cwd() });
+          } catch (err) {
+            // Never fail `auth status` over git: scripts branch on its answer, not its exit code.
+            git = { error: err instanceof Error ? err.message : String(err) };
+          }
+          const gitJson = "error" in git ? git : { ...git, error: null };
+          // Without --check it stays offline and instant (hooks use it), and reporting "no" is this command
+          // working correctly, so it stays exit 0.
+          const check = opts.check ? await runAuthCheck(core.gateway) : undefined;
+          emitJson(check === undefined ? { authenticated, git: gitJson } : { authenticated, git: gitJson, check });
+          ctx.spinner.stop();
+          prompt.info(authenticated ? "Access token stored." : "No access token stored — run `b6p auth set`.");
+          prompt.info(gitStatusLine(git));
+          if (check !== undefined) {
+            // --check is a check: a token the gateway will not take for BlueStep's tools is a failure, exit 1.
+            const said = describeAuthCheck(check);
+            for (const line of said.info) {
+              prompt.info(line);
+            }
+            if (said.failure !== null) {
+              ctx.fail(said.failure);
+            }
+          }
+        },
+        opts.check ? "Checking the token with the gateway…" : undefined
+      );
     });
 
   auth
@@ -125,6 +152,20 @@ export function registerAuthCommands(program: Command): void {
     .allowExcessArguments()
     .action(async (action: string | undefined) => {
       await runGitCredentialHelper(action, answerWithCore);
+    });
+
+  // Run by an MCP client, never by a person: Claude Code's `headersHelper` / Codex's `http_headers_helper` run
+  // `b6p auth mcp-headers` and read the gateway's Authorization header from stdout. index.ts recognises every
+  // command line that would reach this command (root flags before it included) and runs the helper before Commander
+  // parses anything (mcpHeadersHelperArgs, runMcpHeadersHelper). This registration keeps the name reserved and out
+  // of help; its action is the same helper, for a program built some other way.
+  auth
+    .command("mcp-headers", { hidden: true })
+    .description("The gateway MCP's Authorization header, for an MCP client's header helper")
+    .allowUnknownOption()
+    .allowExcessArguments()
+    .action(async () => {
+      await runMcpHeadersHelper(mcpHeadersWithCore);
     });
 
   auth

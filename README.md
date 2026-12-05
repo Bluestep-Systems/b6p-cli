@@ -63,9 +63,9 @@ The npm install above is unchanged and remains the recommended path wherever Nod
 
 ## Signing in
 
-`b6p` signs in with your BlueStep platform access token, which starts with `b6pt_`. It is the same
-token the BlueStep AI tools use for the gateway MCP (`B6PT_TOKEN`), so if you already have one, use it
-here too. To make one: **Tools → Organization Admin → Super → Global Users → Access Tokens → Create
+`b6p` signs in with your BlueStep platform access token, which starts with `b6pt_`. b6p is the one
+place it is kept: BlueStep's AI tools get it from b6p for the gateway MCP ([below](#the-gateway-mcp-gets-its-token-from-b6p)),
+so give it the `mcp` and `kb:read` scopes as well as what b6p's commands need. To make one: **Tools → Organization Admin → Super → Global Users → Access Tokens → Create
 New Token**.
 
 Store it with:
@@ -76,6 +76,41 @@ b6p auth set
 
 If no token is stored, the first command you run asks for it. A `401` with a `b6pt_` token usually
 means the token expired or its account lost access, not that it is the wrong kind of token.
+
+### The gateway MCP gets its token from b6p
+
+An MCP client asks b6p for the gateway's `Authorization` header instead of reading an environment variable:
+Claude Code's `headersHelper` and Codex's `http_headers_helper` run
+
+```bash
+b6p auth mcp-headers
+```
+
+which prints `{"Authorization":"Bearer <token>"}` from the stored token and nothing else. BlueStep's AI Dev Kit
+plugin sets this up; a hand-written Claude Code entry looks like:
+
+```json
+{
+  "mcpServers": {
+    "bluestep-gateway": {
+      "type": "http",
+      "url": "https://gateway.bluestep.net/mcp",
+      "headersHelper": "b6p auth mcp-headers"
+    }
+  }
+}
+```
+
+and for Codex, in `config.toml`: `http_headers_helper = "b6p auth mcp-headers"` under the server's table, with no
+`bearer_token_env_var` (Codex prefers that variable to the helper). The client runs it again on reconnect and after
+a `401`, so `b6p auth token rotate` or `b6p auth set` takes effect without a restart.
+
+It is not for typing. It refuses a terminal (prints nothing and exits `1`), gives the token only for b6p's gateway
+(when the client names the server, in `CLAUDE_CODE_MCP_SERVER_URL` or `--url <url>`, it must be on `gatewayUrl`'s
+origin), never asks for anything, sends nothing anywhere, and on any failure prints one line on stderr and exits
+`1`. Claude Code shows none of that line, so when the MCP does not connect, run `b6p auth status --check`: it asks
+the gateway whether it takes the stored token (live, with `mcp` and `kb:read`), and says when it expires and whether
+it is refreshable.
 
 ### Plain `git pull` and `git push`
 
@@ -130,7 +165,8 @@ platform; the verbs beneath it act on that part.
 | Command | Purpose |
 |---|---|
 | `b6p auth set` | Set or update the access token |
-| `b6p auth status` | Report whether a token is stored, and whether git is set up to use it (never prompts) |
+| `b6p auth status` | Report whether a token is stored, and whether git is set up to use it (never prompts, offline) |
+| `b6p auth status --check` | Also ask the gateway whether it takes the token for BlueStep's tools: live, with the `mcp` and `kb:read` scopes; its expiry and whether it is refreshable. Exits `1` when not ([details](#checking-the-token-with-the-gateway)) |
 | `b6p auth setup-git` | Set git to use the token for plain `git pull` and `git push` ([details](#plain-git-pull-and-git-push)) |
 | `b6p auth setup-git --remove` | Take b6p's entries out of your git config |
 | `b6p auth clear` | Clear the stored token |
@@ -162,6 +198,7 @@ A new token can never outlive the token that creates it: an explicit `--expires`
 |---|---|
 | `b6p kb list [--scope global\|tenant] [--tenant U…]` | List the knowledge bases you may read, whether you may push, and each one's STATUS (`ok`, `branch-mismatch`, `repo-only`, `row-only`, `unconfirmed`, `undescribed`; a note under the table explains each one present) |
 | `b6p kb pull <ref> [dir]` | Clone a knowledge base into a folder (default `./<name>`, or `./<tenant>-<name>` for a tenant's), or fast-forward an existing clone |
+| `b6p kb read <ref> [page] [--clone <dir>] [--no-fallback]` | Print one page (default the README) on stdout, untouched: from the gateway for Docs and the internal knowledge bases, else from a clone ([details](#reading-a-page)) |
 | `b6p kb push [dir]` | Push a clone (default: the current folder, or the clone that contains it) to the knowledge base's live branch |
 | `b6p kb create <name> [--title <t>] [--live-branch <b>] [--access public\|private\|fleet-supers\|supers] [--confirm-public]` | Register a global knowledge base (and its repository). Defaults: title = name, branch `main`, private. `fleet-supers` is for BlueStep staff (fleet supers) only; `supers` is for BlueStep staff and reseller supers |
 | `b6p kb set <name> [--title <t>] [--live-branch <b>] [--access public\|private\|fleet-supers\|supers] [--confirm-public]` | Change a global knowledge base's title, live branch or access, in one request; at least one option is required |
@@ -176,6 +213,32 @@ first, naming the knowledge base (Cancel is the default). `--confirm-public` goe
 alone never makes a knowledge base public (it refuses). A knowledge base that
 is already public is left alone. `--json` prints `{ knowledgeBase, changed }` (`kb set`) or `{ knowledgeBase }`
 (`kb create`). `--access` is matched exactly, in lower case. `fleet-supers` and `supers` narrow access, so they need no confirmation, but the gateway accepts them only when the knowledge base is created and refuses a change to one on an existing knowledge base; b6p shows the gateway's refusal as it is. Do not set them until the gateway in that environment enforces them: an older gateway refuses them (b6p shows its message, then a hint to update the gateway) or may not enforce them. Only global knowledge bases can be created or changed; a tenant's cannot.
+
+#### Reading a page
+
+`b6p kb read <ref> [page]` prints the page's markdown on stdout and one line on stderr saying where it came from,
+e.g. `global/fleet: Deployment/README.md from the gateway (commit 1a2b3c4)`. `page` is a path in the knowledge base:
+`README.md`, `Deployment` (that is `Deployment.md`, or `Deployment/README.md` when it is a folder),
+`Deployment/` (the folder's README) or `Deployment/Ring rollout.md`; no leading `/`, `..` or backslash.
+
+- **Docs** (`docs`) is read from `/support/docs/<page>.md` with no token at all, as the site is.
+- **Internal knowledge bases** (`fleet-supers` and `supers` access) are read from `/console/docs/<name>/<page>.md`
+  with the stored token (`kb:read`).
+- **Any other** knowledge base (another public one, a private or a tenant one): the gateway serves its pages at no
+  address yet, so only a clone can be read.
+
+When the gateway cannot answer with the page (no token, the token refused, unreachable, an answer that is not the
+page, or no address), the page is read from a clone instead: `--clone <dir>`, or `~/.bluestep/<name>` when that
+folder exists. The clone must be a clone of that knowledge base; the page is read at its head commit (local edits
+are not seen, a symbolic link is never followed) and nothing is fetched, so keep it fresh with `b6p kb pull`.
+`--no-fallback` never reads a clone. **A not-found is final**: the gateway answers 404 for a page you may not see
+too, so a clone is never read after one, and a knowledge base the listing does not show is not found either.
+
+`--json` prints `{ ref, page, source, commit, text, clone, fallbackReason }`: `source` is `gateway` or `clone`,
+`fallbackReason` is why the clone was read (`no-token`, `refused`, `unavailable`, `unexpected`, `no-route`) or
+`null`. A failure exits `1`; under `--json` its body has `error`, `errors`, `reason` (`not-found`, `no-clone`,
+`no-fallback`, `not-a-clone`, `clone-mismatch`, `clone-refused`, `bad-page`), `gatewayReason` (why the gateway did
+not answer, or `null`) and `source` (for `not-found`: `gateway` or `clone`).
 
 ### `b6p marketplace` — marketplace repositories
 
@@ -202,7 +265,8 @@ the scopes you need:
 
 | Scope | For |
 |---|---|
-| `kb:read` | `kb list`, `kb pull` |
+| `kb:read` | `kb list`, `kb pull`, `kb read` (all but Docs, which needs no token) |
+| `mcp` | the gateway MCP, through `auth mcp-headers` (not used by b6p's own commands; `auth status --check` checks it) |
 | `kb:push` | `kb push` |
 | `kb:manage` | `kb create`, and the change in `kb set` (super users) |
 | `registry:read` | `marketplace list`, `marketplace get`, `marketplace pull` |
@@ -410,7 +474,7 @@ $ b6p --json script deploy missing.json
 ```
 
 Note that a command reporting a *value* has still succeeded — `b6p auth status` exits `0` whether
-or not a token is stored. Branch on its output, not its exit code:
+or not a token is stored (`b6p auth status --check`, a check, exits `1` when it fails). Branch on its output, not its exit code:
 
 ```bash
 b6p --json auth status | jq -e .authenticated >/dev/null
@@ -456,6 +520,31 @@ Piped (or under `--yes` or `--json`), `auth set` does not ask about git; it prin
 not be checked, and `hint` is `null` when there is nothing to say). `b6p --json auth status` carries git's state as `git`: core's
 status (`configured`, `hosts`, `otherHelpers`, `scope`) with `error: null`, or `{ "error": "<why>" }` when
 git cannot be checked.
+
+### Checking the token with the gateway
+
+`b6p auth status` is offline and only says whether a well-formed token is stored. `b6p auth status --check` also
+asks the gateway (core's MCP check, on one read of the stored token): whether
+the token is live, whether `/mcp` takes it (`mcp`), whether it holds `kb:read`, and, with `tokens:self`, its alias,
+expiry and whether it is refreshable. It exits `0` when the token works for BlueStep's tools and `1` when it does
+not, saying why and what to do. `--json` adds a `check` field:
+
+```json
+{
+  "ok": true,
+  "reason": null,
+  "missingScope": null,
+  "scopes": { "mcp": true, "kb:read": true },
+  "token": { "alias": "laptop", "expiresAt": "2027-03-01T00:00:00Z", "refreshable": true },
+  "status": 200,
+  "error": null
+}
+```
+
+`reason` is `token-missing`, `token-malformed` (nothing is sent for either), `token-invalid` (expired or revoked;
+the gateway does not say which), `scope-missing` (`missingScope` names it), `not-permitted` or `unreachable` (the
+gateway could not give a verdict; `error` says what to do). A scope is `null` when it could not be told, and
+`token` is `null` without `tokens:self`.
 
 ## WebDAV URL format
 

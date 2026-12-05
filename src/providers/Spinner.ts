@@ -17,6 +17,11 @@ export class Spinner {
   private label: string;
   private readonly enabled: boolean;
   private paused = false;
+  /**
+   * Whether a frame is on the line now: only then does anything clear it, so a stop after output never erases it.
+   * @lastreviewed null
+   */
+  private drawn = false;
 
   constructor(label: string, opts: { enabled?: boolean } = {}) {
     this.label = label;
@@ -73,9 +78,21 @@ export class Spinner {
       return;
     }
     process.stderr.write(`\r${Spinner.FRAMES[this.frame]} ${this.label}`);
+    this.drawn = true;
   }
 
+  /**
+   * Erase the frame, only when one is drawn. A second `stop()` (withCore's teardown after a command stopped the
+   * spinner itself), or a `pause()` after a stop, writes nothing: a `\r` and erase-line then would wipe whatever a
+   * command printed since, on a terminal where stdout and stderr share a line (a page whose last line has no
+   * newline).
+   * @lastreviewed null
+   */
   private clearLine(): void {
+    if (!this.drawn) {
+      return;
+    }
+    this.drawn = false;
     process.stderr.write("\r\x1b[K");
   }
 }

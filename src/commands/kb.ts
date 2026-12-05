@@ -1,6 +1,10 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import { Err } from "@bluestep-systems/b6p-core";
 import type {
+  GatewayKbPage,
+  GatewayKbPageFallbackReason,
   GatewayKnowledgeBase,
   GatewayKnowledgeBaseAccess,
   GatewayKnowledgeBaseAccessKind,
@@ -10,7 +14,7 @@ import type {
 import type { Command } from "commander";
 import { findCloneRoot } from "../cloneRoot";
 import { withCore, type CliContext, type GlobalOpts } from "../context";
-import { formatTable, printResult, runGateway } from "../gatewayRun";
+import { formatTable, printResult, runGateway, writeStdout } from "../gatewayRun";
 import { kbPullHint } from "../gitSetupRun";
 
 /**
@@ -236,6 +240,41 @@ export function registerKbCommands(program: Command): void {
       );
     });
 
+  kb.command("read <ref> [page]")
+    .description(
+      "Print one page of a knowledge base (default its README): from the gateway for Docs and the internal knowledge bases, else (or when the gateway cannot answer) from a clone. A not-found is final"
+    )
+    .option(
+      "--clone <dir>",
+      "A clone of the knowledge base to read when the gateway does not answer with the page (default ~/.bluestep/<name> when it exists)"
+    )
+    .option("--no-fallback", "Never read a clone: the gateway's page or an error")
+    .action(async (ref: string, page: string | undefined, opts: { clone?: string; fallback: boolean }) => {
+      await withCore(
+        globals(),
+        async (ctx) => {
+          await runGateway(ctx, async () => {
+            const clone = opts.clone ?? defaultClone(ref);
+            const r = await ctx.core.gateway.kb.readPage(ref, page ?? "", {
+              cwd: process.cwd(),
+              fallback: opts.fallback,
+              ...(clone === undefined ? {} : { clone }),
+            });
+            ctx.spinner.stop();
+            // Which source answered goes to stderr (a no-op under --json, whose body says it); stdout is the page.
+            ctx.prompt.info(readSourceLine(r));
+            if (ctx.globalOpts.json) {
+              ctx.emitJson(r);
+            } else {
+              // Untouched: no newline added.
+              writeStdout(ctx, r.text);
+            }
+          });
+        },
+        "Reading page…"
+      );
+    });
+
   kb.command("push [dir]")
     .description(
       "Push the knowledge base clone in a folder (default: here, or the clone containing it) to its live branch"
@@ -376,4 +415,49 @@ async function isRowOnly(kb: { resolve(ref: string): Promise<GatewayKnowledgeBas
   } catch {
     return false;
   }
+}
+
+/**
+ * The conventional clone of a global knowledge base, `~/.bluestep/<name>` (where BlueStep's tools keep one, e.g.
+ * `~/.bluestep/fleet`), when that folder exists; otherwise, and for a tenant's, none. Core then checks that it is
+ * a clone of that knowledge base before reading it.
+ * @param ref `<name>`, `global/<name>`, or a tenant's `<U…>/<name>`
+ * @param home the home folder (default the user's)
+ * @lastreviewed null
+ */
+export function defaultClone(ref: string, home: string = os.homedir()): string | undefined {
+  const parts = ref.split("/");
+  const name = parts.length === 1 ? parts[0] : parts.length === 2 && parts[0] === "global" ? parts[1] : undefined;
+  if (name === undefined || !/^[A-Za-z0-9][A-Za-z0-9-]*$/.test(name)) {
+    return undefined;
+  }
+  const dir = path.join(home, ".bluestep", name.toLowerCase());
+  return fs.existsSync(dir) ? dir : undefined;
+}
+
+/**
+ * Why the clone answered, in the stderr line.
+ * @lastreviewed null
+ */
+const FALLBACK_SHORT: Record<GatewayKbPageFallbackReason, string> = {
+  "no-token": "no token stored",
+  refused: "token refused",
+  unavailable: "unavailable",
+  unexpected: "unexpected answer",
+  "no-route": "serves no pages for it",
+};
+
+/**
+ * The one stderr line after `kb read`: which knowledge base and page, and where it came from.
+ * `fleet: README.md from the gateway (commit abc1234)`, or
+ * `global/fleet: README.md from the clone /home/me/.bluestep/fleet at abc1234 (gateway: unavailable)`.
+ * @lastreviewed null
+ */
+export function readSourceLine(r: GatewayKbPage): string {
+  if (r.source === "gateway") {
+    return `${r.ref}: ${r.page} from the gateway${r.commit === null ? "" : ` (commit ${r.commit.slice(0, 7)})`}`;
+  }
+  const at = r.commit === null ? "" : ` at ${r.commit.slice(0, 7)}`;
+  const why = r.fallbackReason === null ? "" : ` (gateway: ${FALLBACK_SHORT[r.fallbackReason]})`;
+  return `${r.ref}: ${r.page} from the clone ${r.clone ?? ""}${at}${why}`;
 }

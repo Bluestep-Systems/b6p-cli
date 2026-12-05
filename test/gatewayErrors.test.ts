@@ -479,3 +479,22 @@ test("a 503 registry-unavailable on an access change says the outcome is uncerta
   const plain = describeGatewayError(new Err.GatewayUnavailableError("m", 503, "registry-unavailable"));
   assert.ok(!/not known whether/.test(plain ?? ""));
 });
+
+test("a knowledge-base page error says what to do for each reason", () => {
+  const cases: [ConstructorParameters<typeof Err.GatewayKbPageError>, RegExp][] = [
+    [["m", "bad-page"], /no leading \/, no \.\./],
+    [["m", "not-found", null, "gateway"], /a clone is not read after a not-found/],
+    [["m", "not-found", null, "clone"], /b6p kb pull/],
+    [["m", "no-clone", "no-route"], /serves pages only for Docs and the internal knowledge bases/],
+    [["m", "no-clone", "unavailable"], /--clone <dir>.*b6p auth status --check/],
+    [["m", "no-fallback", "refused"], /--no-fallback/],
+    [["m", "not-a-clone", "unavailable"], /--clone <dir>/],
+    [["m", "clone-mismatch", "unavailable"], /a clone of this knowledge base/],
+    [["m", "clone-refused", "unavailable"], /plain files/],
+  ];
+  for (const [args, remedy] of cases) {
+    const t = text(new Err.GatewayKbPageError(...args));
+    assert.ok(t.startsWith("m\n"), "core's message leads");
+    assert.match(t, remedy, args[1]);
+  }
+});
