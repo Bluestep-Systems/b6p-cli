@@ -225,7 +225,10 @@ test("setup output warns about a host another helper still answers, naming the e
   assert.equal(lines.warn.length, 1);
   assert.match(lines.warn[0], /u1\.bluestep\.net is not fully set up: git also asks `cache`/);
   assert.match(lines.warn[0], /`credential\.https:\/\/u1\.bluestep\.net\.helper = cache` in \/repo\/\.git\/config/);
-  assert.match(lines.warn[0], /move it before b6p's \[credential "https:\/\/u1\.bluestep\.net"\] section, or remove it/);
+  assert.match(
+    lines.warn[0],
+    /move it before b6p's \[credential "https:\/\/u1\.bluestep\.net"\] section, or remove it/
+  );
 });
 
 test("kept resets are reported, with why, on setup and on removal", () => {
@@ -246,10 +249,7 @@ test("kept resets are reported, with why, on setup and on removal", () => {
 });
 
 test("auth status's git line: set up, not set up (and why), no host, and git too old", () => {
-  assert.equal(
-    gitStatusLine(status({ hosts: [host()], configured: true })),
-    "git: set up for gateway.bluestep.net."
-  );
+  assert.equal(gitStatusLine(status({ hosts: [host()], configured: true })), "git: set up for gateway.bluestep.net.");
   assert.equal(gitStatusLine(status()), "git: not set up for gateway.bluestep.net; run `b6p auth setup-git`.");
   assert.equal(
     gitStatusLine(status({ hosts: [host({ configured: false, alsoAsked: ["store"] })] })),
@@ -488,7 +488,10 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
 
   const setup = await b6p(["auth", "setup-git"]);
   assert.equal(setup.code, 0, setup.stderr);
-  assert.match(setup.stderr, new RegExp(`Set git to use b6p's token for gateway\\.bluestep\\.net, in .*\\.gitconfig\\.`));
+  assert.match(
+    setup.stderr,
+    new RegExp(`Set git to use b6p's token for gateway\\.bluestep\\.net, in .*\\.gitconfig\\.`)
+  );
   assert.equal(setup.stdout, "");
   assert.match(fs.readFileSync(gitconfig, "utf8"), /\[credential "https:\/\/gateway\.bluestep\.net"\]\n\thelper =\n/);
 
@@ -538,7 +541,10 @@ test("e2e: with a git older than the floor, setup-git fails saying so and status
 
   const setup = await b6p(["auth", "setup-git"], "", { path: p });
   assert.equal(setup.code, 1);
-  assert.match(setup.stderr, /git 2\.20\.0 is older than 2\.27\.0, which this needs\. Update git, then run the command again\./);
+  assert.match(
+    setup.stderr,
+    /git 2\.20\.0 is older than 2\.27\.0, which this needs\. Update git, then run the command again\./
+  );
 
   const s = await b6p(["auth", "status"], "", { path: p });
   assert.equal(s.code, 0, "a negative answer is a report, not a failure");
@@ -565,7 +571,11 @@ test("e2e: a cache that fails to hydrate does not change the helper's answer or 
       path.join(broken, ".b6p", "state.json"),
       JSON.stringify({ "b6p:script_metadata": { all: [{ scriptKey: { __serializable: "ScriptKey", classid: "1" } }] } })
     );
-    const r = spawnSync(process.execPath, [CLI, "auth", "git-credential", "get"], { input: GET, encoding: "utf8", env });
+    const r = spawnSync(process.execPath, [CLI, "auth", "git-credential", "get"], {
+      input: GET,
+      encoding: "utf8",
+      env,
+    });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout, `username=b6p\npassword=${TOKEN}\n`);
     assert.doesNotMatch(r.stderr, /\s+at |ScriptKey/, "no stack trace or error text");

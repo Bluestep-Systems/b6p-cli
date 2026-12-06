@@ -216,7 +216,10 @@ test("kb create: with only a name, nothing else is sent", async () => {
 test("kb create --access public asks first, naming the knowledge base; Cancel (or nothing) creates nothing", async () => {
   const cancel = await b6p(["kb", "create", "guides", "--access", "public"], "Cancel\n");
   assert.equal(cancel.code, 1);
-  assert.match(cancel.stderr, /Anyone on the internet will be able to read guides with no sign-in: every commit reachable from its live branch, including files since deleted/);
+  assert.match(
+    cancel.stderr,
+    /Anyone on the internet will be able to read guides with no sign-in: every commit reachable from its live branch, including files since deleted/
+  );
   assert.match(cancel.stderr, /Cancelled: guides was not made public/);
   assert.equal(seen.length, 0, "nothing was sent");
 
@@ -285,7 +288,10 @@ test("kb set: resolves the name, reads the ETag, and sends ONE PATCH with If-Mat
 test("kb set --access public asks first; Cancel changes nothing; the answer or --confirm-public changes it", async () => {
   const cancel = await b6p(["kb", "set", "docs", "--access", "public"], "Cancel\n");
   assert.equal(cancel.code, 1);
-  assert.match(cancel.stderr, /Anyone on the internet will be able to read docs with no sign-in: every commit reachable from its live branch, including files since deleted/);
+  assert.match(
+    cancel.stderr,
+    /Anyone on the internet will be able to read docs with no sign-in: every commit reachable from its live branch, including files since deleted/
+  );
   assert.equal(seen.filter((s) => s.method === "PATCH").length, 0);
 
   const ok = await b6p(["kb", "set", "docs", "--access", "public"], "Make docs public\n");
@@ -406,7 +412,10 @@ test("kb set --access fleet-supers sends it with no confirmation; the gateway's 
 
   seen = [];
   row.access = "private";
-  patchFailure = { status: 400, body: { error: "invalid-request", message: "Cannot change an existing knowledge base to supers" } };
+  patchFailure = {
+    status: 400,
+    body: { error: "invalid-request", message: "Cannot change an existing knowledge base to supers" },
+  };
   const refused = await b6p(["kb", "set", "docs", "--access", "supers"]);
   assert.equal(refused.code, 1);
   assert.equal(seen.filter((s) => s.method === "PATCH").length, 1, "the CLI sent it; it did not pre-check");

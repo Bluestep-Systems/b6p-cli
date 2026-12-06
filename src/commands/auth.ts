@@ -1,8 +1,7 @@
 import type { Command } from "commander";
-import { Err, type GitCredentialSetupStatus } from "@bluestep-systems/b6p-core";
-import { withCore, type CliContext, type GlobalOpts } from "../context";
-import { describeGatewayError } from "../gatewayErrors";
-import { formatTable, printResult, runGateway, writeStdout } from "../gatewayRun";
+import type { GitCredentialSetupStatus } from "@bluestep-systems/b6p-core";
+import { withCore, type GlobalOpts } from "../context";
+import { formatTable, printResult, printSecret, runGateway, runMinting } from "../gatewayRun";
 import {
   confirmNeverExpires,
   confirmRefreshable,
@@ -12,21 +11,11 @@ import {
 } from "../tokenExpiry";
 import { runGitCredentialHelper } from "../gitCredentialHelper";
 import { gitStatusLine } from "../gitSetup";
-import { answerWithCore, offerGitSetup, runRemoveGit, runSetupGit } from "../gitSetupRun";
+import { answerWithCore, runRemoveGit, runSetupGit } from "../gitSetupRun";
 import { mcpHeadersWithCore, runMcpHeadersHelper } from "../mcpHeadersHelper";
 import { describeAuthCheck, runAuthCheck } from "../authCheck";
-
-/**
- * Shown before delegating to the core credential prompt.
- *
- * Core 0.5.0 replaced basic auth with a bearer scheme, and its prompt asks for an
- * "access token" without saying what one looks like. Core treats the token as
- * fully opaque — it has no `b6pt_` constant and should not grow one just to
- * phrase a prompt — so naming the format is the terminal's job. A user upgrading
- * from a username/password install otherwise meets a bare token prompt with no
- * indication of what to paste.
- */
-const TOKEN_HINT = "Platform access tokens begin with `b6pt_`. Paste the whole token, including that prefix.";
+import { runLogin, runLogout, runRefresh, runSetToken } from "../loginRun";
+import { statusLines } from "../signIn";
 
 /**
  * Mount credential management at `b6p auth <verb>`.
@@ -40,36 +29,47 @@ export function registerAuthCommands(program: Command): void {
     .command("set")
     .description("Set or update the access token")
     .action(async () => {
-      await withCore(globals(), async (ctx) => {
-        const { core, prompt } = ctx;
-        // `info` is already a no-op under --json, so this is unconditional. It
-        // goes to stderr, which keeps stdout clean for JSON consumers anyway.
-        prompt.info(TOKEN_HINT);
-        // Branch on whether a token exists rather than always calling core's
-        // `update()`. `update()` starts with getOrCreate(), so on a fresh install
-        // it prompts twice — once to create, once to amend — and `echo $TOKEN |
-        // b6p auth set` stored the token and *then* failed on the second prompt
-        // hitting EOF. createNew() is the single-prompt path, so one piped line
-        // is enough.
-        if (await core.auth.hasCredentials()) {
-          await core.updateCredentials();
-        } else {
-          await core.auth.createNew();
-        }
-        if (ctx.hasFailed() || !(await core.auth.hasCredentials())) {
-          return;
-        }
-        // Offer git's credential helper once a token is stored, as `gh auth login` does. Under
-        // --json the hint is the result's `git` field, since prompt.info says nothing there.
-        const git = await offerGitSetup({
-          interactive: process.stdin.isTTY === true && !ctx.globalOpts.yes && !ctx.globalOpts.json,
-          status: () => core.gitCredential.setupStatus({ cwd: process.cwd() }),
-          confirm: (message, options) => prompt.confirm(message, options),
-          info: (message) => prompt.info(message),
-          setup: () => runSetupGit(ctx),
-        });
-        ctx.emitJson({ authenticated: true, git });
-      });
+      await withCore(globals(), runSetToken);
+    });
+
+  auth
+    .command("login")
+    .description(
+      "Sign b6p in through your browser: prints a one-time code and opens the gateway's sign-in page (gh auth login's flow)"
+    )
+    .option("--web", "Sign in through the browser (the only way; accepted for gh muscle memory)")
+    .option(
+      "--hostname <host>",
+      "The gateway to sign in to (default: the configured gatewayUrl). Nothing changes while it waits; it becomes the configured one, together with its token, only when the sign-in succeeds"
+    )
+    .option("--no-browser", "Print the sign-in page's address instead of offering to open it")
+    .option("--with-token", "Read a token from stdin and store it instead, as `b6p auth set` does")
+    .action(async (opts: { hostname?: string; browser?: boolean; withToken?: boolean }) => {
+      await withCore(
+        globals(),
+        (ctx) =>
+          runLogin(ctx, { hostname: opts.hostname, noBrowser: opts.browser === false, withToken: opts.withToken }),
+        "Starting the sign-in…"
+      );
+    });
+
+  auth
+    .command("logout")
+    .description(
+      "Sign b6p out: revoke the token `b6p auth login` made and forget it (a pasted token is only forgotten unless --revoke)"
+    )
+    .option("--revoke", "Revoke a token pasted with `b6p auth set` too (it may be in use elsewhere)")
+    .action(async (opts: { revoke?: boolean }) => {
+      await withCore(globals(), (ctx) => runLogout(ctx, opts), "Signing out…");
+    });
+
+  auth
+    .command("refresh")
+    .description(
+      "Renew the token `b6p auth login` made now, to a fresh 90 days (it also renews itself while you use b6p)"
+    )
+    .action(async () => {
+      await withCore(globals(), runRefresh, "Renewing…");
     });
 
   auth
@@ -92,6 +92,8 @@ export function registerAuthCommands(program: Command): void {
           // It cannot tell you the token is still valid on the server, so a `true`
           // here is "something is configured", not "this will authenticate". `--check` asks the gateway.
           const authenticated = await core.auth.hasCredentials();
+          // How b6p is signed in (browser sign-in or pasted), from what it stored: offline, never the secret.
+          const signIn = await core.gateway.signIn.status();
           // git's credential helper: set up, not set up (and why), or git cannot be checked. A
           // negative answer here is a report too, never a failure.
           let git: GitCredentialSetupStatus | { error: string };
@@ -105,9 +107,22 @@ export function registerAuthCommands(program: Command): void {
           // Without --check it stays offline and instant (hooks use it), and reporting "no" is this command
           // working correctly, so it stays exit 0.
           const check = opts.check ? await runAuthCheck(core.gateway) : undefined;
-          emitJson(check === undefined ? { authenticated, git: gitJson } : { authenticated, git: gitJson, check });
+          const signInJson = {
+            method: signIn.method,
+            account: signIn.account,
+            alias: signIn.alias,
+            expiresAt: signIn.expiresAt,
+            signIn,
+          };
+          emitJson(
+            check === undefined
+              ? { authenticated, ...signInJson, git: gitJson }
+              : { authenticated, ...signInJson, git: gitJson, check }
+          );
           ctx.spinner.stop();
-          prompt.info(authenticated ? "Access token stored." : "No access token stored — run `b6p auth set`.");
+          for (const line of statusLines(signIn)) {
+            prompt.info(line);
+          }
           prompt.info(gitStatusLine(git));
           if (check !== undefined) {
             // --check is a check: a token the gateway will not take for BlueStep's tools is a failure, exit 1.
@@ -178,49 +193,6 @@ export function registerAuthCommands(program: Command): void {
     });
 
   registerTokenCommands(auth, globals);
-}
-
-/**
- * Show a freshly minted secret exactly once. The secret goes to stdout alone, so
- * `TOKEN=$(b6p auth token create ...)` captures it; everything else goes to stderr. Under `--json`
- * the caller emits it as the top-level `secret` field instead. Never logged.
- * @lastreviewed null
- */
-function printSecret(ctx: CliContext, secret: string): void {
-  if (!ctx.globalOpts.json) {
-    writeStdout(ctx, `${secret}\n`);
-  }
-}
-
-/**
- * Run a call that mints a secret (`create`, `rotate`). When core throws an error that CARRIES the new
- * secret (`GatewayTokenStoreError`, `GatewayOffContractTokenError`) the secret exists nowhere else,
- * so it is printed once (stdout, or the top-level JSON `secret` field) before the command fails with
- * the "how to fix" text. Any other gateway error is reported as usual.
- * @lastreviewed null
- */
-async function runMinting(ctx: CliContext, body: () => Promise<void>): Promise<void> {
-  await runGateway(ctx, async () => {
-    try {
-      await body();
-    } catch (err) {
-      // The same body shape for every failure that carries a secret: the documented `{error, errors}`
-      // plus `operation`, `stored` and the top-level `secret`.
-      const carried =
-        err instanceof Err.GatewayTokenStoreError
-          ? { operation: "rotate", stored: false, secret: err.replacement.token }
-          : err instanceof Err.GatewayOffContractTokenError
-            ? { operation: err.operation, stored: err.stored, secret: err.secret }
-            : undefined;
-      if (carried === undefined) {
-        throw err;
-      }
-      const error = describeGatewayError(err) ?? "The gateway answer could not be used.";
-      printSecret(ctx, carried.secret);
-      ctx.emitJson({ error, errors: [error], ...carried });
-      ctx.fail(error);
-    }
-  });
 }
 
 const STORE_NOW = "Store this token now: it is shown only this once and cannot be read back.";

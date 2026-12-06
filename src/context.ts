@@ -74,7 +74,7 @@ declare const __B6P_VERSION__: string;
  * the esbuild `define` still loads instead of throwing on a missing global.
  * @lastreviewed null
  */
-function getVersion(): string {
+export function getVersion(): string {
   return typeof __B6P_VERSION__ === "string" ? __B6P_VERSION__ : "0.0.0-dev";
 }
 

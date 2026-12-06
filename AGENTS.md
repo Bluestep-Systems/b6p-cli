@@ -57,10 +57,13 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   `ctx.fail(describeGatewayError(err))` so the exit code is non-zero. The "how to fix" text lives only in
   [src/gatewayErrors.ts](src/gatewayErrors.ts); core's messages never say how to respond. A new gateway
   error class needs a branch there and a line in its test. A minted token secret is printed once, alone,
-  to stdout (a field under `--json`), is never put in a log, error text or stderr, and a
-  `GatewayTokenStoreError`'s `replacement` and a `GatewayOffContractTokenError`'s `secret` are printed the same way (`runMinting`) before the command fails. `auth token revoke` of the stored token asks via `confirmRevokeCurrent` (Cancel first, `destructive`; `--yes` alone
-  declines). Stdout writes go through `writeStdout`, which pauses the spinner first. Every `--json` body that carries a
-  secret has it in a top-level `secret` field. `--expires
+  to stdout (a field under `--json`), only on an explicit `auth token create`/`rotate` success, and is never put in a
+  log, error text or stderr. A secret core received but did not store (`GatewayTokenStoreError`,
+  `GatewayOffContractTokenError` with `stored: false`) is NEVER printed: `reportUnstoredSecret` names core's
+  `recoveryFile` (a `0600` file in `~/.b6p`) and fails; only when there is no file AND stdout is a TTY without
+  `--json` is it printed there, as the last resort. Login, renewal and refresh go through the same function. `auth token revoke` of the stored token asks via `confirmRevokeCurrent` (Cancel first, `destructive`; `--yes` alone
+  declines). Stdout writes go through `writeStdout`, which pauses the spinner first. Every `--json` success body that
+  carries a secret has it in a top-level `secret` field; failure bodies carry `recoveryFile` instead. `--expires
   never` runs through `confirmNeverExpires` ([src/tokenExpiry.ts](src/tokenExpiry.ts)): safe option first
   and `destructive`, and proceeds under `--yes` only because the flag was typed.
 - **Durable state is core's**, via its `SharedFilePersistence`. The CLI only adapts I/O, prompting,
@@ -104,6 +107,27 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   `b6p auth status --check`'s to say ([src/authCheck.ts](src/authCheck.ts), over `core.gateway.mcpCheck` alone: its
   verdict, row and `scopes` come from one token read, so the CLI never adds a second gateway call to it), since
   Claude Code shows the helper's stderr nowhere.
+- **Sign-in is core's (`core.gateway.signIn`); the CLI only words it and adapts it to a terminal.** `b6p auth
+  login` / `logout` / `refresh` live in [src/loginRun.ts](src/loginRun.ts), every line they print in
+  [src/signIn.ts](src/signIn.ts) (pure, tested), opening a browser and when not to (SSH, no display, no TTY,
+  `--no-browser`, no trusted opener) in [src/browser.ts](src/browser.ts). Openers run by absolute path only
+  (`%SystemRoot%\System32\rundll32.exe`, `/usr/bin/open`, `xdg-open` from system folders, `$BROWSER` only when absolute),
+  never by name: a file in the checkout or on `PATH` must never run in their place. The code and the `/device` address go to stderr through
+  `prompt.notice` (shown under `--json` too); the code is never put in a URL; nothing here sees the token. Prompts
+  only on a TTY and never under `--yes`/`--json` (`--yes` skips the Enter prompt and opens the browser). `--hostname`
+  is core's `login({ gateway })`: the CLI writes no setting; core switches `gatewayUrl` with the token, after the
+  store. Ctrl-C aborts the signal the Enter prompt also listens to. Ctrl-C while polling aborts core's signal and exits `130` (or `0`, saying so, when the approval had already been
+  stored: `aborted` with `signedIn`).
+  `GatewayDeviceLoginError`'s reasons are worded in [src/gatewayErrors.ts](src/gatewayErrors.ts).
+- **Renewal runs in `runGateway`** (`renewBeforeGatewayWork`, core's `renewIfDue`): before every gateway command's
+  body, silent on success, one `prompt.warn` line on failure, and a renewed-but-unstored token (either error)
+  fails the command through `reportUnstoredSecret` (the recovery file's path). Core holds Ctrl-C until a rotation's
+  replacement is stored. Only the sign-in commands pass `noRenew`. The script commands,
+  which use the token at tenants, renew the same way through `withCoreRenewing`. **Never renew from
+  `auth mcp-headers` or `auth git-credential`** (a rotation revokes the old secret at once, cutting the connection
+  that asked); both run before Commander and outside `runGateway`, so keep it that way.
+- **Token prefixes are core's** (`Gateway.TOKEN_PREFIXES`: `b6p_g_`, `b6p_t_`, `b6pt_`; `b6p_o_` reserved and
+  refused). Prose names all three (`TOKEN_PREFIXES_TEXT`); never write `b6pt_` alone as "the" token format.
 - **`b6p kb read` prints the page untouched** (`writeStdout`, no newline added) and one stderr line saying where it
   came from (`readSourceLine`). Routes, page rules, the clone checks and "a 404 is final" are core's
   (`core.gateway.kb.readPage`); the CLI only picks the default clone (`~/.bluestep/<name>` when it exists) and words

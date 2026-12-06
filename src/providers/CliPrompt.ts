@@ -139,6 +139,18 @@ export class CliPrompt implements Prompt {
       // \"readline was closed\" from a reused dead interface. readline emits the
       // last line before `close`, so a delivered answer is already queued or
       // handed over by now.
+      // Ctrl-C on a terminal reaches readline, not the process: a prompt waiting for a line is cancelled (exit
+      // 130 at the top level), as the masked read does. Without a listener readline closes the interface, which
+      // read as stdin ending and exited 1.
+      rl.on("SIGINT", () => {
+        const waiter = this.waiter;
+        if (waiter) {
+          this.waiter = null;
+          this.output.write("\n");
+          waiter.reject(new PromptCancelledError());
+        }
+        this.discardRL();
+      });
       rl.once("close", () => {
         this.stdinExhausted = true;
         if (this.rl === rl) {
@@ -419,6 +431,58 @@ export class CliPrompt implements Prompt {
     this.pauser?.pause();
     this.output.write(`ERROR: ${message}\n`);
     this.pauser?.resume();
+  }
+
+  /**
+   * Show `message` and wait for Enter (`b6p auth login`'s "Press Enter to open … in your browser..."). Any line
+   * answers it. Ctrl-C rejects with {@link PromptCancelledError}; end of input with
+   * {@link NonInteractiveInputError}. Not answered by `--yes`: callers skip it then, and ask only when stdin is a
+   * terminal.
+   *
+   * `signal` cancels it too (with {@link PromptCancelledError}, the interface closed): Ctrl-C reaches the process
+   * rather than readline when readline's output is not a terminal (`b6p auth login 2>login.log`), and the process's
+   * handler aborts the signal.
+   * @param message The whole line to show, without a trailing newline
+   * @param signal Cancels the prompt when it aborts
+   * @lastreviewed null
+   */
+  async waitForEnter(message: string, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) {
+      throw new PromptCancelledError();
+    }
+    let onAbort: (() => void) | undefined;
+    const cancelled = new Promise<never>((_, reject) => {
+      onAbort = () => {
+        const waiter = this.waiter;
+        this.waiter = null;
+        this.discardRL();
+        const error = new PromptCancelledError();
+        waiter?.reject(error);
+        reject(error);
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+    });
+    cancelled.catch(() => undefined);
+    try {
+      await this.aroundIO(async () => {
+        await Promise.race([this.ask(message), cancelled]);
+      });
+    } finally {
+      if (onAbort !== undefined) {
+        signal?.removeEventListener("abort", onAbort);
+      }
+    }
+    this.release();
+  }
+
+  /**
+   * Hand the terminal back: close the readline interface (if any) without treating it as stdin ending, so the
+   * terminal leaves raw mode and Ctrl-C reaches the process as SIGINT again. For a command that waits on something
+   * other than stdin after its prompts (`b6p auth login` while it polls). A later prompt opens a new interface.
+   * @lastreviewed null
+   */
+  release(): void {
+    this.discardRL();
   }
 
   /** Close the readline interface. Call when the CLI is done. */

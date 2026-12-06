@@ -177,7 +177,11 @@ test("a failing stdout write exits 1 with its fixed line on stderr", async () =>
 let gateway: FakeGateway;
 let home: string;
 
-function b6p(args: string[], env: NodeJS.ProcessEnv = {}, stdin = ""): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function b6p(
+  args: string[],
+  env: NodeJS.ProcessEnv = {},
+  stdin = ""
+): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [CLI, ...args], {
       env: isolatedEnv(home, env),
@@ -255,7 +259,11 @@ test("e2e: malformed cache entries print nothing, even under --unhandled-rejecti
   const stale = { host: "a.example", lastAccess: Date.now() - 4 * 24 * 60 * 60 * 1_000 };
   fs.writeFileSync(
     statePath,
-    JSON.stringify({ ...JSON.parse(original), "b6p:u_cache": { U1: [bad, stale] }, "b6p:script_metadata": { all: [bad] } })
+    JSON.stringify({
+      ...JSON.parse(original),
+      "b6p:u_cache": { U1: [bad, stale] },
+      "b6p:script_metadata": { all: [bad] },
+    })
   );
   try {
     const r = await b6p(["auth", "mcp-headers"], { NODE_OPTIONS: "--unhandled-rejections=warn" });
@@ -306,7 +314,10 @@ test("e2e: a closed stdout exits 1 with the fixed line, root flags first or not"
     t.skip("EPIPE on a closed pipe is POSIX behaviour");
     return;
   }
-  for (const args of [["auth", "mcp-headers"], ["--json", "auth", "mcp-headers"]]) {
+  for (const args of [
+    ["auth", "mcp-headers"],
+    ["--json", "auth", "mcp-headers"],
+  ]) {
     const r = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, [CLI, ...args], {
         env: isolatedEnv(home),

@@ -105,27 +105,31 @@ describe("push, --json and exit code", () => {
 
 describe("deploy", () => {
   it("a target whose publish was refused fails the deploy with the rebuild message", () => {
-    const out = describeDeploy([
-      {
-        target: "https://a/",
-        pushed: true,
-        commitSha: "c".repeat(40),
-        publishedSha: null,
-        publishError: STALE,
-        publishRefusal: STALE_REFUSAL,
-        switchedToGit: false,
-        buildCommitSha: null,
-        buildVouched: null,
-        buildError: null,
-        buildErrorKind: null,
-        buildIncomplete: null,
-        buildFastForward: null,
-        snapshotRefused: null,
+    const out = describeDeploy(
+      [
+        {
+          target: "https://a/",
+          pushed: true,
+          commitSha: "c".repeat(40),
+          publishedSha: null,
+          publishError: STALE,
+          publishRefusal: STALE_REFUSAL,
+          switchedToGit: false,
+          buildCommitSha: null,
+          buildVouched: null,
+          buildError: null,
+          buildErrorKind: null,
+          buildIncomplete: null,
+          buildFastForward: null,
+          snapshotRefused: null,
 
-        typeCheckDiagnostics: null,
-        typeCheckErrors: [],
-      },
-    ], false, [true]);
+          typeCheckDiagnostics: null,
+          typeCheckErrors: [],
+        },
+      ],
+      false,
+      [true]
+    );
     assert.strictEqual(out.exitCode, 1);
     assert.match(out.errors[0], /refused to publish/);
     assert.match(out.notices[0], /b6p script push --snapshot/);

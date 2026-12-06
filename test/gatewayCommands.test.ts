@@ -718,7 +718,7 @@ test("refreshable: a gateway answering the opposite state fails, and --json carr
   assert.equal(body.refreshable, undefined, "no success body");
 });
 
-test("an off-contract create still shows the minted secret once, then fails", async () => {
+test("an off-contract create never prints the minted secret: it names the 0600 recovery file, then fails", async () => {
   const fresh = "b6pt_e2e_fresh_0002";
   gateway.grantToken(fresh, ["kb:read", "tokens:self"], { alias: "fresh" });
   assert.equal((await b6p(["auth", "set"], `${fresh}\n`)).code, 0);
@@ -733,14 +733,24 @@ test("an off-contract create still shows the minted secret once, then fails", as
   });
   const r = await b6p(["auth", "token", "create", "--alias", "weird", "--scopes", "kb:read"]);
   assert.equal(r.code, 1);
-  assert.equal(r.stdout.trim(), "b6pt_recovered_secret_9");
-  assert.ok(!r.stderr.includes("b6pt_recovered_secret_9"), "the secret goes to stdout only");
-  assert.match(r.stderr, /Store it now/);
+  assert.equal(r.stdout, "", "never on stdout (not a terminal here)");
+  assert.ok(!r.stderr.includes("b6pt_recovered_secret_9"), "never on stderr");
+  const kept = /b6p kept it in (\S+) \(readable only by you\)/.exec(r.stderr);
+  assert.ok(kept !== null, r.stderr);
+  assert.ok(kept[1].startsWith(path.join(home, ".b6p", "recovered-token-")), kept[1]);
+  assert.equal(fs.readFileSync(kept[1], "utf8"), "b6pt_recovered_secret_9\n");
+  if (process.platform !== "win32") {
+    assert.equal(fs.statSync(kept[1]).mode & 0o777, 0o600);
+  }
+  assert.match(r.stderr, /b6p auth set </);
 
   const j = await b6p(["--json", "auth", "token", "create", "--alias", "weird2", "--scopes", "kb:read"]);
   assert.equal(j.code, 1);
   const body = JSON.parse(j.stdout);
-  assert.equal(body.secret, "b6pt_recovered_secret_9");
+  assert.equal(body.secret, undefined, "no secret in the failure body");
+  assert.ok(!j.stdout.includes("b6pt_recovered_secret_9"));
+  assert.match(body.recoveryFile, /recovered-token-/);
   assert.equal(body.operation, "create");
+  assert.equal(body.stored, false);
   assert.deepEqual(body.errors, [body.error], "the documented failure body is kept");
 });

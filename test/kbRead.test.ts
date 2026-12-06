@@ -84,7 +84,9 @@ function servePage(req: http.IncomingMessage, res: http.ServerResponse, base: st
   }
   const p = decodeURIComponent(new URL(req.url ?? "/", gateway.url).pathname.slice(base.length));
   if (pages[p] !== undefined) {
-    res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "X-Knowledge-Base-Commit": COMMIT }).end(pages[p]);
+    res
+      .writeHead(200, { "Content-Type": "text/plain; charset=utf-8", "X-Knowledge-Base-Commit": COMMIT })
+      .end(pages[p]);
   } else if (pages[p.replace(/\.md$/, "/README.md")] !== undefined) {
     res.writeHead(308, { Location: `${base}${encodeURI(p.replace(/\.md$/, "/README.md"))}` }).end();
   } else {
@@ -132,7 +134,11 @@ before(async () => {
     handler: (req, res) => servePage(req, res, "/console/docs/fleet/"),
   });
   // Docs is read signed out; the fake asks every route for a token, so it refuses and the clone answers.
-  gateway.route({ method: "GET", prefix: "/support/docs/", handler: (req, res) => servePage(req, res, "/support/docs/") });
+  gateway.route({
+    method: "GET",
+    prefix: "/support/docs/",
+    handler: (req, res) => servePage(req, res, "/support/docs/"),
+  });
   fleetClone = path.join(scratch, "fleet-clone");
   cloneHead = makeClone(fleetClone, gateway.gitUrl("knowledge-base", "kb-fleet"), {
     "README.md": "# Fleet from the clone\n",
@@ -331,7 +337,10 @@ test("readSourceLine names the source, and for a clone the folder, commit and wh
     readSourceLine({ ...base, source: "gateway", commit: COMMIT }),
     "global/fleet: README.md from the gateway (commit 0123456)"
   );
-  assert.equal(readSourceLine({ ...base, source: "gateway", commit: null }), "global/fleet: README.md from the gateway");
+  assert.equal(
+    readSourceLine({ ...base, source: "gateway", commit: null }),
+    "global/fleet: README.md from the gateway"
+  );
   assert.equal(
     readSourceLine({ ...base, source: "clone", commit: COMMIT, clone: "/c", fallbackReason: "refused" }),
     "global/fleet: README.md from the clone /c at 0123456 (gateway: token refused)"

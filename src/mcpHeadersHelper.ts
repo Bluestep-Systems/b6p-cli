@@ -68,9 +68,9 @@ export const MCP_HEADERS_LINES = {
   twoUrls: "b6p auth mcp-headers: --url and CLAUDE_CODE_MCP_SERVER_URL name different servers; nothing was printed.\n",
   offOrigin:
     "b6p auth mcp-headers: the MCP server is not b6p's gateway (or its URL is not a URL); b6p's token is given only for the gateway.\n",
-  signedOut: "b6p auth mcp-headers: b6p has no token; run `b6p auth set`.\n",
+  signedOut: "b6p auth mcp-headers: b6p has no token; run `b6p auth login` (or `b6p auth set`) in your own terminal.\n",
   malformed:
-    "b6p auth mcp-headers: the stored token is not a b6pt_ token; run `b6p auth set` and paste the whole token.\n",
+    "b6p auth mcp-headers: the stored token is not a platform token (b6p_g_, b6p_t_ or b6pt_); run `b6p auth login`, or `b6p auth set` and paste the whole token.\n",
   failed: "b6p auth mcp-headers: the header could not be made; run `b6p auth status --check`.\n",
   stdoutFailed: "b6p auth mcp-headers: the header could not be written to stdout.\n",
 } as const;

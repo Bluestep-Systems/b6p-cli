@@ -13,7 +13,14 @@ test("parseAccess takes public, private, fleet-supers and supers, nothing, and r
   }
 });
 
-const base = { id: "i", ref: "global/docs", name: "docs", title: "Docs", liveBranch: "master", gitUrl: "https://g/x.git" };
+const base = {
+  id: "i",
+  ref: "global/docs",
+  name: "docs",
+  title: "Docs",
+  liveBranch: "master",
+  gitUrl: "https://g/x.git",
+};
 
 test("accessText: not reported when absent, unknown for an unknown kind, never public by guess", () => {
   assert.match(accessText(undefined), /^not reported/);

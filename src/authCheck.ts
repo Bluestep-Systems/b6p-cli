@@ -131,11 +131,11 @@ export function describeAuthCheck(
   const failure = ((): string => {
     switch (check.reason) {
       case "token-missing":
-        return "No access token stored, so nothing was checked. Run `b6p auth set`.";
+        return "No access token stored, so nothing was checked. Run `b6p auth login`, or `b6p auth set` with a token from My Account.";
       case "token-malformed":
-        return "The stored value is not a `b6pt_` token, so nothing was checked. Run `b6p auth set` and paste the whole token, prefix included.";
+        return "The stored value is not a platform token (one beginning `b6p_g_`, `b6p_t_` or `b6pt_`), so nothing was checked. Run `b6p auth login`, or `b6p auth set` and paste the whole token, prefix included.";
       case "token-invalid":
-        return "The gateway does not accept the stored token: it has expired or was revoked. Mint a new one and run `b6p auth set`.";
+        return "The gateway does not accept the stored token: it has expired or was revoked. Run `b6p auth login` to sign in again, or create a new token on My Account and run `b6p auth set`.";
       case "scope-missing":
         return `The stored token lacks the \`${check.missingScope ?? "mcp"}\` scope. BlueStep's tools need \`mcp\` (the gateway MCP) and \`kb:read\` (knowledge-base reads): mint a token with both and run \`b6p auth set\`.`;
       case "not-permitted":

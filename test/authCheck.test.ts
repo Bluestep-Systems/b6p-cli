@@ -41,7 +41,11 @@ async function use(token: string): Promise<void> {
   assert.equal((await b6p(["auth", "set"], `${token}\n`)).code, 0);
 }
 
-async function check(): Promise<{ code: number | null; body: { authenticated: boolean; check: AuthCheck }; stderr: string }> {
+async function check(): Promise<{
+  code: number | null;
+  body: { authenticated: boolean; check: AuthCheck };
+  stderr: string;
+}> {
   const r = await b6p(["--json", "auth", "status", "--check"]);
   return { code: r.code, body: JSON.parse(r.stdout), stderr: r.stderr };
 }
@@ -107,7 +111,9 @@ test("a live token with mcp, kb:read and tokens:self passes, with its expiry and
   assert.equal(human.code, 0, human.stderr);
   assert.match(human.stderr, /mcp scope yes, kb:read scope yes/);
   assert.match(human.stderr, /Token "laptop" expires 2099-01-01.*refreshable/);
-  assert.doesNotMatch(human.stdout + human.stderr, /b6pt_/);
+  // The status lines show the prefix, masked (`b6pt_************`), never any of the token after it.
+  assert.doesNotMatch(human.stdout + human.stderr, /b6pt_[A-Za-z0-9]/);
+  assert.match(human.stderr, /Token: b6pt_\*{12}/);
 });
 
 test("a token without mcp fails: scope-missing names mcp", async () => {
@@ -198,11 +204,10 @@ test("runAuthCheck: the verdict and both scopes are core's mcpCheck alone; a gat
         scopes: { mcp: false, "kb:read": true },
       }),
   });
-  assert.deepEqual([noMcp.reason, noMcp.missingScope, noMcp.scopes], [
-    "scope-missing",
-    "mcp",
-    { mcp: false, "kb:read": true },
-  ]);
+  assert.deepEqual(
+    [noMcp.reason, noMcp.missingScope, noMcp.scopes],
+    ["scope-missing", "mcp", { mcp: false, "kb:read": true }]
+  );
 
   const down = await runAuthCheck({
     mcpCheck: async () => {
@@ -232,7 +237,13 @@ test("describeAuthCheck: every failing reason has a way out, none quotes a token
     status: null,
     error: null,
   };
-  for (const reason of ["token-missing", "token-malformed", "token-invalid", "scope-missing", "not-permitted"] as const) {
+  for (const reason of [
+    "token-missing",
+    "token-malformed",
+    "token-invalid",
+    "scope-missing",
+    "not-permitted",
+  ] as const) {
     const said = describeAuthCheck({ ...base, reason });
     assert.ok(said.failure !== null && said.failure.length > 0, reason);
     assert.doesNotMatch(said.failure, /b6pt_[A-Za-z0-9]/);
