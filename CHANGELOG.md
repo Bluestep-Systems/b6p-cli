@@ -7,6 +7,55 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] — 2026-12-05
+
+Requires b6p-core 1.9.1 (bundled).
+
+### Added
+
+- **`b6p auth login`** signs b6p in through the browser, modelled on `gh auth login`: it prints a one-time code,
+  offers to open the gateway's `/device` page ("Press Enter to open … in your browser..."), waits while you allow it
+  there, then stores a token with the scopes BlueStep's tools need (`mcp`, `kb:read`, `kb:push`, `registry:read`,
+  `tokens:self`) for 90 days. Over SSH, with no display, without a terminal or with `--no-browser` it prints the
+  page's address instead; `--yes` skips the Enter prompt. The browser opener runs by full path only (never one in
+  the current folder or on `PATH`). The code is never put in the address. `--hostname <host>` signs in to another
+  gateway; nothing changes while it waits, and it becomes the configured one together with its token only when the
+  sign-in succeeds. `--with-token` stores a piped token, as `auth set`
+  does; `--web` is accepted. Already signed in, it asks first on a terminal. A new sign-in revokes the token the
+  last sign-in made; a pasted token is left live. Every way a sign-in can end is worded: denied in the browser, the
+  code expired, too many sign-ins from this network (with how long to wait), a gateway that doesn't offer it yet
+  ("use `b6p auth set`"), and Ctrl-C (exit 130; when the approval had already arrived, its token is stored and b6p
+  says it is signed in anyway, exit 0); Ctrl-C also cancels the Enter prompt. `--json` prints the result on stdout and keeps the code on stderr. Then it offers git's credential
+  helper, as `auth set` does.
+- **`b6p auth logout [--revoke]`** revokes the token `auth login` made and forgets it. A pasted token is only
+  forgotten unless `--revoke`. Offline, it forgets the token and says it stays live until it expires or is revoked
+  on My Account (exit 0).
+- **`b6p auth refresh`** renews the sign-in's token now, to a fresh 90 days.
+- **Renewal**: before a gateway command (`kb`, `marketplace`, `auth token`) and before script work (`script push`,
+  `pull`, `audit`, `deploy`, `setup`), b6p renews a sign-in's token when 30
+  days or fewer are left, at most once a day. Silent when it works; one warning line when it doesn't, and the
+  command goes on. A token that was renewed but could not be stored is never printed: the command fails and names
+  the `0600` recovery file b6p kept it in (`~/.b6p/recovered-token-<time>`). Ctrl-C waits until a renewal's new
+  token is stored. `auth mcp-headers` and `auth git-credential` never renew.
+- **`b6p auth status`** says how b6p is signed in: browser sign-in (account, token name, scopes, expiry, "renews
+  itself while you use b6p") or a pasted token, with the token shown only as its masked prefix (`b6p_g_************`).
+  `--json` gains `method`, `account`, `alias`, `expiresAt` and `signIn`.
+
+### Changed
+
+- **New token prefixes.** `auth set`, its hint and every error and helper line accept and name `b6p_g_` (global
+  accounts), `b6p_t_` (tenant users) and the older `b6pt_`. `b6p_o_` is not a platform token and is refused.
+- A new secret that could not be stored, or came in a malformed answer (`auth token create`/`rotate`, login,
+  renewal, refresh), is no longer printed: the failure names core's recovery file (`recoveryFile` under `--json`,
+  which replaces `secret` on those failure bodies).
+- A refused token from a browser sign-in says the sign-in has ended and to run `b6p auth login`; a missing or
+  malformed token points at `b6p auth login` as well as `b6p auth set`.
+
+### Fixed
+
+- Ctrl-C at a line prompt on a terminal exits 130, as it does at the masked token prompt, instead of reading as the
+  end of input (exit 1).
+
 ## [1.7.0] — 2026-12-05
 
 Requires b6p-core 1.8.1 (bundled).

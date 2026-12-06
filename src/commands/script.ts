@@ -3,7 +3,8 @@ import * as path from "path";
 import * as fs from "fs/promises";
 import * as os from "os";
 import { resolveGitIdentity, type B6PCore } from "@bluestep-systems/b6p-core";
-import { resolve, withCore, type GlobalOpts } from "../context";
+import { resolve, type GlobalOpts } from "../context";
+import { withCoreRenewing } from "../gatewayRun";
 import {
   canonicalPushArgs,
   deleteCommand,
@@ -123,7 +124,7 @@ const addPush: Registrar = (parent, globals, hidden) =>
           overwrite?: string[];
         }
       ) => {
-        await withCore(globals(), async ({ core, prompt, logger, spinner, emitJson, fail, hasFailed }) => {
+        await withCoreRenewing(globals(), async ({ core, prompt, logger, spinner, emitJson, fail, hasFailed }) => {
           const isSnapshot = opts.snapshot || opts.message !== undefined;
           // The user's own arguments, to print commands that repeat this push with a confirmation added.
           const args = canonicalPushArgs(process.argv.slice(2));
@@ -238,7 +239,7 @@ const addPull: Registrar = (parent, globals, hidden) =>
     .option("--enable-git", ENABLE_GIT_HELP)
     .action(
       async (formulaUrl: string | undefined, opts: { file?: string; workspace?: string; enableGit?: boolean }) => {
-        await withCore(globals(), async (ctx) => {
+        await withCoreRenewing(globals(), async (ctx) => {
           const { core, prompt, spinner, emitJson, fail } = ctx;
           // Default to "pull current" when no formula URL is given:
           // use --file if provided, otherwise treat cwd as the file path so the
@@ -295,7 +296,7 @@ const addAudit: Registrar = (parent, globals, hidden) =>
     .option("--pull", "Pull if differences are detected")
     .option("--workspace <path>", "Workspace folder (default: cwd)")
     .action(async (opts: { file?: string; pull?: boolean; workspace?: string }) => {
-      await withCore(globals(), async ({ core, emitJson, fail }) => {
+      await withCoreRenewing(globals(), async ({ core, emitJson, fail }) => {
         const filePath = resolve(opts.file ?? ".");
         const workspacePath = opts.workspace
           ? resolve(opts.workspace)
@@ -340,7 +341,7 @@ refused before anything is pushed.
 `
     )
     .action(async (configFile: string, opts: { author?: string; failOnTypeErrors?: boolean }) => {
-      await withCore(globals(), async ({ core, prompt, fail }) => {
+      await withCoreRenewing(globals(), async ({ core, prompt, fail }) => {
         const original = resolve(configFile);
         const text = await fs.readFile(original, "utf-8").catch(() => null);
         const plan = await planDeploy(text, opts.author, await core.getConfig<unknown>(AUTHOR_SETTING), (dir) =>
@@ -389,7 +390,7 @@ const addSetup: Registrar = (parent, globals, hidden) =>
     .description("Print the web-UI setup URL for a script")
     .requiredOption("--file <path>", "File within the script")
     .action(async (opts: { file: string }) => {
-      await withCore(globals(), async ({ core, prompt, emitJson, fail, hasFailed }) => {
+      await withCoreRenewing(globals(), async ({ core, prompt, emitJson, fail, hasFailed }) => {
         const url = await core.script.getSetupUrl({ filePath: resolve(opts.file) });
         if (url) {
           emitJson({ setupUrl: url });

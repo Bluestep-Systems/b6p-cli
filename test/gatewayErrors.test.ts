@@ -58,10 +58,16 @@ test("alias, ambiguity and argument errors say what to do", () => {
   assert.equal(text(new Err.GatewayInvalidArgumentError("bad alias")), "bad alias");
 });
 
-test("a failed token store points at `b6p auth set` and never prints the secret", () => {
-  const t = text(new Err.GatewayTokenStoreError("could not store", minted));
-  assert.match(t, /b6p auth set/);
+test("a failed token store names the recovery file and `b6p auth set <`, and never the secret", () => {
+  const kept = new Err.GatewayTokenStoreError("could not store", minted);
+  kept.recoveryFile = "/home/u/.b6p/recovered-token-1";
+  const t = text(kept);
+  assert.match(t, /kept it in \/home\/u\/\.b6p\/recovered-token-1 \(readable only by you\)/);
+  assert.match(t, /b6p auth set < "\/home\/u\/\.b6p\/recovered-token-1"/);
   assert.ok(!t.includes("b6pt_SECRET"));
+  const lost = text(new Err.GatewayTokenStoreError("could not store", minted));
+  assert.match(lost, /lost: revoke it on My Account/);
+  assert.ok(!lost.includes("b6pt_SECRET"));
 });
 
 test("permission, not-found, conflict and availability errors", () => {
@@ -320,14 +326,23 @@ test("never-expires: --yes proceeds only on the explicit flag, otherwise the saf
 
 test("an off-contract token answer is described without its secret, with the right next step", () => {
   const SECRET = "b6pt_OFFCONTRACT";
-  const create = text(new Err.GatewayOffContractTokenError("malformed", "create", SECRET, false));
-  assert.match(create, /printed once/);
-  assert.match(create, /token list/);
+  const createError = new Err.GatewayOffContractTokenError("malformed", "create", SECRET, false);
+  createError.recoveryFile = "/home/u/.b6p/recovered-token-x";
+  const create = text(createError);
+  assert.match(create, /kept it in \/home\/u\/\.b6p\/recovered-token-x/);
+  assert.match(create, /b6p auth set </);
+  const lost = text(new Err.GatewayOffContractTokenError("malformed", "create", SECRET, false));
+  assert.match(lost, /lost: revoke it on My Account/);
+  assert.doesNotMatch(lost, /printed/);
+  const onTerminal = describeGatewayError(new Err.GatewayOffContractTokenError("malformed", "create", SECRET, false), {
+    secretOnTerminal: true,
+  });
+  assert.match(onTerminal ?? "", /printed once above, on this terminal only/);
   const stored = text(new Err.GatewayOffContractTokenError("malformed", "rotate", SECRET, true));
   assert.match(stored, /stored for b6p/);
   const notStored = text(new Err.GatewayOffContractTokenError("malformed", "rotate", SECRET, false));
-  assert.match(notStored, /b6p auth set/);
-  for (const t of [create, stored, notStored]) {
+  assert.match(notStored, /not stored/);
+  for (const t of [create, lost, stored, notStored]) {
     assert.ok(!t.includes(SECRET), "the secret must not appear in the description");
   }
 });
@@ -463,7 +478,9 @@ test("a refused access leads with the server's own message and adds only a condi
   assert.ok((t ?? "").startsWith(`${createOnly}\n`), "the server's message comes first, unaltered");
   assert.match(t ?? "", /If this server predates `--access fleet-supers`, update the gateway/);
   assert.ok(!/Nothing was changed/.test(t ?? ""));
-  const branch = describeGatewayError(new Err.GatewayAccessRefusedError("Invalid live branch", null), { access: "public" });
+  const branch = describeGatewayError(new Err.GatewayAccessRefusedError("Invalid live branch", null), {
+    access: "public",
+  });
   assert.ok((branch ?? "").startsWith("Invalid live branch\n"));
   assert.match(branch ?? "", /If this server predates `--access public`/);
   assert.match(describeGatewayError(new Err.GatewayAccessRefusedError("m", null)) ?? "", /predates the access setting/);
@@ -471,7 +488,8 @@ test("a refused access leads with the server's own message and adds only a condi
 
 test("a 503 registry-unavailable on an access change says the outcome is uncertain and names how to check", () => {
   for (const access of ["public", "private", "supers"] as const) {
-    const down = describeGatewayError(new Err.GatewayUnavailableError("m", 503, "registry-unavailable"), { access }) ?? "";
+    const down =
+      describeGatewayError(new Err.GatewayUnavailableError("m", 503, "registry-unavailable"), { access }) ?? "";
     assert.match(down, /not known whether the change was made/);
     assert.match(down, new RegExp(`b6p kb set <name> --access ${access}`));
     assert.ok(!/Nothing was changed/.test(down));

@@ -63,19 +63,86 @@ The npm install above is unchanged and remains the recommended path wherever Nod
 
 ## Signing in
 
-`b6p` signs in with your BlueStep platform access token, which starts with `b6pt_`. b6p is the one
-place it is kept: BlueStep's AI tools get it from b6p for the gateway MCP ([below](#the-gateway-mcp-gets-its-token-from-b6p)),
-so give it the `mcp` and `kb:read` scopes as well as what b6p's commands need. To make one: **Tools → Organization Admin → Super → Global Users → Access Tokens → Create
-New Token**.
+Sign b6p in through your browser, the way `gh auth login` does:
 
-Store it with:
+```console
+$ b6p auth login
+! First copy your one-time code: WDJB-MJHT
+Press Enter to open gateway.bluestep.net in your browser...
+⠋ Waiting for you to approve in the browser (expires in 10 minutes)…
+✓ Signed in to gateway.bluestep.net as you@example.com
+✓ Token "b6p on your-laptop 2026-12-05 14:03" stored.
+  It expires 2027-03-05 and renews itself while you use b6p.
+```
+
+On the gateway's `/device` page you sign in with Microsoft, type the code, check what is asking ("b6p on
+your-laptop") and choose **Allow**. Type the code yourself: it is never put in a link, and nobody at BlueStep will
+ever ask you for one. The token b6p gets has the scopes BlueStep's tools need (`mcp`, `kb:read`, `kb:push`,
+`registry:read`, `tokens:self`), lasts 90 days and is renewed by b6p before it runs out (see
+[Renewal](#renewal)), so you sign in again only after 60 days without using b6p.
+
+Over SSH, with no display, without a terminal, with no browser opener in a system folder, or with `--no-browser`,
+b6p prints the page's address instead of offering to open it: open it in a browser on any device. `--yes` skips the
+Enter prompt and opens the browser at once. b6p runs the opener by its full path only (`/usr/bin/open`, `xdg-open`
+from the system folders, `%SystemRoot%\System32\rundll32.exe`, or `$BROWSER` when it is a full path), never one found
+in the current folder or on `PATH`. Ctrl-C stops waiting (exit `130`); the code expires on its
+own after 10 minutes. If the approval had already arrived when you pressed Ctrl-C, its token is stored: b6p says it
+is signed in anyway (the token it replaced was not revoked) and exits `0`.
+
+| Flag | |
+|---|---|
+| `--hostname <host>` | Sign in to another gateway (`gateway.myassn.com`, or an `https://` address). Nothing changes while it waits; it becomes the configured `gatewayUrl`, together with its token, only when the sign-in succeeds. Not with `--with-token` |
+| `--no-browser` | Print the address; never offer to open a browser |
+| `--with-token` | Read a token from stdin and store it, as `b6p auth set` does |
+| `--web` | Accepted for gh's muscle memory; the browser is the only way |
+
+Already signed in, `b6p auth login` asks first on a terminal ("Sign in again?", default no; for a pasted token
+"Replace it with a browser sign-in?", default yes); `--yes`, `--json` or no terminal go on. A new sign-in revokes
+the token the last sign-in made (it says so, and says whose it was when another account approves); a token you
+pasted is left live, since it may be in use elsewhere. `--json` prints the result (gateway, account, token name and
+id, scopes, expiry, what became of the token it replaced, `gatewayChanged`, `git`) on stdout; the code and address
+still go to stderr. A failed sign-in's body has `reason` (`unavailable`, `denied`, `expired`, `rate-limited`,
+`aborted`), `retryAfterSeconds` and `signedIn`.
+
+Who can't sign in this way yet: an account without a linked Microsoft identity, a tenant's own user, or a gateway
+that doesn't offer it ("This gateway doesn't offer device sign-in yet; use `b6p auth set`"). For them, and for CI,
+store a token from My Account → Access Tokens with:
 
 ```bash
 b6p auth set
 ```
 
-If no token is stored, the first command you run asks for it. A `401` with a `b6pt_` token usually
-means the token expired or its account lost access, not that it is the wrong kind of token.
+A platform token begins `b6p_g_` (a global account's), `b6p_t_` (a tenant user's) or `b6pt_` (older tokens); all
+three are accepted. `b6p_o_` tokens are not platform tokens and are refused. b6p is the one place the token is kept:
+BlueStep's AI tools get it from b6p for the gateway MCP ([below](#the-gateway-mcp-gets-its-token-from-b6p)), so a
+pasted token needs the `mcp` and `kb:read` scopes as well as what b6p's commands need. A `401` usually means the
+token expired or its account lost access, not that it is the wrong kind of token.
+
+### Signing out
+
+```console
+$ b6p auth logout
+✓ Signed out of gateway.bluestep.net (you@example.com).
+  Token "b6p on your-laptop 2026-12-05 14:03" revoked.
+```
+
+`b6p auth logout` revokes the token `b6p auth login` made (with that token's own `tokens:self`) and forgets it.
+A pasted token is only forgotten, since it may be in use elsewhere; `--revoke` revokes it too. When the gateway
+can't be reached the token is forgotten anyway and b6p says it stays live until it expires or you revoke it on My
+Account (exit `0`, as gh). `b6p auth clear` forgets the token and never revokes anything.
+
+### Renewal
+
+Before a gateway command (`kb`, `marketplace`, `auth token`) and before script work that uses the token (`script
+push`, `pull`, `audit`, `deploy`, `setup`), b6p renews a browser sign-in's token when 30 days or
+fewer are left: a fresh 90 days, at most one attempt a day on a computer. It says nothing when that works; when it
+fails, one warning line, and the command goes on with the token it has. If the token was renewed but the new one
+could not be stored, the command fails and says where b6p kept it: a new file `~/.b6p/recovered-token-<time>`
+readable only by you. Store it with `b6p auth set < <that file>` and delete the file. b6p never prints such a token
+(only when no file could be written and stdout is your terminal, as the last resort). Ctrl-C during a renewal waits
+until the new token is stored. `b6p auth refresh` renews now, whatever is left. A pasted token is never renewed
+(`b6p auth token rotate --days` renews a refreshable one by hand). The MCP header helper and git's credential helper
+never renew: a renewal revokes the old secret at once, which would cut the connection that asked.
 
 ### The gateway MCP gets its token from b6p
 
@@ -164,8 +231,11 @@ platform; the verbs beneath it act on that part.
 
 | Command | Purpose |
 |---|---|
-| `b6p auth set` | Set or update the access token |
-| `b6p auth status` | Report whether a token is stored, and whether git is set up to use it (never prompts, offline) |
+| `b6p auth login [--hostname <host>] [--no-browser] [--with-token]` | Sign in through the browser with a one-time code ([details](#signing-in)) |
+| `b6p auth logout [--revoke]` | Revoke the token `auth login` made and forget it; a pasted token only with `--revoke` ([details](#signing-out)) |
+| `b6p auth refresh` | Renew the token `auth login` made now, to a fresh 90 days ([details](#renewal)) |
+| `b6p auth set` | Set or update the access token (paste one from My Account; for CI and accounts that can't use `auth login`) |
+| `b6p auth status` | Report how b6p is signed in (browser sign-in or pasted, account, token name, scopes, expiry) and whether git is set up to use it (never prompts, offline) |
 | `b6p auth status --check` | Also ask the gateway whether it takes the token for BlueStep's tools: live, with the `mcp` and `kb:read` scopes; its expiry and whether it is refreshable. Exits `1` when not ([details](#checking-the-token-with-the-gateway)) |
 | `b6p auth setup-git` | Set git to use the token for plain `git pull` and `git push` ([details](#plain-git-pull-and-git-push)) |
 | `b6p auth setup-git --remove` | Take b6p's entries out of your git config |
@@ -179,9 +249,9 @@ platform; the verbs beneath it act on that part.
 `auth token` manages only your **own** tokens and needs the `tokens:self` scope. `create` and `rotate`
 print the new secret **once**, alone on stdout (so `TOKEN=$(b6p auth token create …)` captures it), with
 the details and a "store it now" note on stderr. Under `--json` the secret is the top-level `secret`
-field of the body, on success (`create`, `rotate`) and on the failure bodies that still carry one (a token
-that could not be stored, a malformed gateway answer), which also have `error`, `errors`, `operation`
-and `stored`. A new token's
+field of the body, on success (`create`, `rotate`). A new secret that could not be stored, or came in a malformed
+answer, is never printed: the command fails and names the `0600` recovery file b6p kept it in (`recoveryFile` in
+the `--json` body, with `error`, `errors`, `operation` and `stored`). A new token's
 scopes can never exceed the token b6p is using. The default lifetime is 90 days, or until the token b6p is using expires if that comes first (the command says so and gives the date); `--expires 30d`, a date
 (`2027-03-01`, the start of that day UTC) or a full date-time with `Z` or an offset
 (`2027-03-01T12:00Z`, `2027-03-01T12:00:00+02:00`) picks another. `--expires never` warns and asks first (the safe answer, Cancel, is the
@@ -260,8 +330,8 @@ A plain working clone, unrelated to any script. There is no push.
 ### Gateway token scopes
 
 `kb` and `marketplace` talk to the BlueStep gateway (`gatewayUrl`, default `https://gateway.bluestep.net`;
-change it with `b6p config set gatewayUrl <url>`) using the same stored `b6pt_` token. Mint a token with
-the scopes you need:
+change it with `b6p config set gatewayUrl <url>`) using the same stored token. `b6p auth login` gives it `mcp`, `kb:read`, `kb:push`, `registry:read` and
+`tokens:self`; for a pasted token, mint one with the scopes you need:
 
 | Scope | For |
 |---|---|
@@ -453,7 +523,7 @@ any target fails by the push rules above.
 |---|---|
 | `0` | The command completed without reporting an error |
 | `1` | The command failed, or its arguments were rejected |
-| `130` | A prompt was interrupted with Ctrl-C |
+| `130` | A prompt, or `b6p auth login`'s wait, was interrupted with Ctrl-C |
 
 `--quiet` and `--json` change what is printed, never the exit code, so it is safe to gate a
 pipeline on:
@@ -496,9 +566,10 @@ instead of stalling until the job times out.
 
 ## Authentication
 
-The token from [Signing in](#signing-in) is stored in encrypted secret storage under `~/.b6p/`.
-Any command that needs credentials prompts for a token if none is stored, so `b6p auth set` is
-optional — but it is the only way to *replace* a token without clearing it first.
+The token from [Signing in](#signing-in) is stored in encrypted secret storage under `~/.b6p/`, with what the
+sign-in said about it (gateway, token id and name, account, scopes, expiry). Any command that needs credentials
+prompts for a token if none is stored. In CI, store one with `b6p auth set`: `b6p auth login` needs a person at a
+browser.
 
 For unattended use, check for credentials before running anything that might prompt:
 
@@ -519,7 +590,9 @@ Piped (or under `--yes` or `--json`), `auth set` does not ask about git; it prin
 `{ "authenticated": true, "git": { "configured": false, "hint": "…" } }` (`configured` is `null` when git could
 not be checked, and `hint` is `null` when there is nothing to say). `b6p --json auth status` carries git's state as `git`: core's
 status (`configured`, `hosts`, `otherHelpers`, `scope`) with `error: null`, or `{ "error": "<why>" }` when
-git cannot be checked.
+git cannot be checked. It also carries the sign-in: `method` (`login`, `pasted` or `null`), `account`, `alias`,
+`expiresAt`, and `signIn`, core's whole offline description (`tokenPrefix`, `gateway`, `signedInGateway`,
+`scopes`, `refreshable`, `daysLeft`, `expired`, `renewDue`; never the token).
 
 ### Checking the token with the gateway
 

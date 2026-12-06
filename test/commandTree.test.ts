@@ -124,7 +124,7 @@ test("auth exposes a non-prompting status verb", () => {
   const auth = child(program(), "auth");
   assert.deepEqual(
     auth.commands.map((c) => c.name()).filter((n) => n !== "help"),
-    ["set", "status", "setup-git", "git-credential", "mcp-headers", "clear", "token"]
+    ["set", "login", "logout", "refresh", "status", "setup-git", "git-credential", "mcp-headers", "clear", "token"]
   );
 });
 

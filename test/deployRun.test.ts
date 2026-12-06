@@ -113,7 +113,9 @@ describe("describeDeploy", () => {
     ]);
     assert.strictEqual(blocked.exitCode, 1);
     assert.match(blocked.notices[0], /^https:\/\/a\/: To go on: .*dist\/app\.js/s);
-    const incomplete = describeDeploy([{ ...OK, buildIncomplete: { status: "BUSY", rawStatus: "BUSY", description: "busy" } }]);
+    const incomplete = describeDeploy([
+      { ...OK, buildIncomplete: { status: "BUSY", rawStatus: "BUSY", description: "busy" } },
+    ]);
     assert.strictEqual(incomplete.exitCode, 1);
     const refused = describeDeploy(
       [{ ...OK, publishedSha: null, snapshotRefused: { reason: "too-old", serverVersion: "1", required: "2" } }],
@@ -217,7 +219,8 @@ describe("deploy config keys", () => {
 
   it("refuses any other unknown key, at the top level and in a target, the same way", () => {
     const msg =
-      deployConfigKeyProblem(JSON.stringify({ ...base, snapshot: true, targets: [{ url: "u", snapshoot: true }] })) ?? "";
+      deployConfigKeyProblem(JSON.stringify({ ...base, snapshot: true, targets: [{ url: "u", snapshoot: true }] })) ??
+      "";
     assert.match(msg, /"snapshot", "targets\[0\]\.snapshoot"/);
     assert.doesNotMatch(msg, /externallyBuilt/);
   });
