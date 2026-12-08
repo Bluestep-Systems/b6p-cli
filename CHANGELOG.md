@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Requires b6p-core 1.9.2 (bundled).
+
+### Fixed
+
+- `b6p script push` and `b6p script pull` work again against servers on web 26.12.07.00 or later, which refused the
+  script lookups they make before pushing or pulling because of a stricter id type. They keep working against older
+  servers.
+
 ## [1.8.0] — 2026-12-05
 
 Requires b6p-core 1.9.1 (bundled).
