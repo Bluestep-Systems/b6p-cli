@@ -16,9 +16,11 @@ Needs a b6p-core release that has `core.component` (ComponentService); the depen
   component (its `draft` branch by default), waits, and prints the state and the builder's diagnostics; a
   `FAILED` build exits `1`. `status [repo-url] [--sha <sha>]` shows the newest build, or the newest build of one
   commit. `publish [repo-url]` publishes the current draft; the platform refuses unless that exact commit has a
-  `SUCCEEDED` build, and the refusal is printed with the build command to run (exit `1`). `repo-url` is
-  `https://<host>/git/component/<name>.git` and can be left out inside a clone of the component's repo, where it
-  is read from `origin`. `--json` prints the build as the platform reports it.
+  `SUCCEEDED` build. A refusal is printed with how to go on (the build command, when a missing build may be the
+  reason); an answer that could not be read says the outcome is unknown and prints the `status` command. Both
+  exit `1`. `repo-url` is `https://<host>/git/component/<name>.git` and can be left out inside a clone of the
+  component's repo, where it is read from `origin`. A user name and password in the URL are dropped and never
+  printed. `--json` prints the build as the platform reports it.
 
 ## [1.8.1] — 2026-12-08
 

@@ -242,16 +242,35 @@ itself, so the usual run after `git push origin draft` is `b6p component build`,
 The platform does the build and every check; `b6p` asks and reports. `build` prints the build's state, the
 builder's diagnostics with file and line, and the artifact URL once it can be served. Building the same commit
 again returns the build that is already queued, running or succeeded; after a `FAILED` build it queues a new
-one. `build` waits up to 15 minutes; when the wait runs out the build goes on, and `status` reads it later.
+one. `build` waits up to 15 minutes, and keeps waiting through a short network or gateway failure. When the wait
+runs out the build is not cancelled; the command prints the `status` command that reads it later. `publish` is
+sent once and never repeated.
 
-Exit codes: `0` when the build succeeded (or was queued, with `--no-wait`), when `status` answered (also
-"Never built.") and when the publish went through; `1` when the build `FAILED`, when the platform refused the
-publish (its reason is printed, then the build command to run), and on any error. With `--json`, stdout is the
-build as the platform reports it (`buildId`, `ref`, `sha`, `state`, `diagnostics`, `log`, `entryUrl`,
-`queuedAt`, `finishedAt`, `componentRowVersion`), `null` for a component never built, or `{ error, errors }`.
+| Outcome | Exit |
+|---|---|
+| `build`: the build `SUCCEEDED`, or was queued with `--no-wait` | `0` |
+| `build`: the build `FAILED`, or the wait ran out | `1` |
+| `status`: any answer, also "Never built." and a `FAILED` build (read the `state`) | `0` |
+| `publish`: published | `0` |
+| `publish`: the platform refused. Its reason is printed, then how to go on (the build command, when a missing build may be the reason) | `1` |
+| `publish`: the answer could not be read. It is then not known whether the draft was published; the `status` command is printed | `1` |
+| Any error: unknown component (the names that exist are listed), not a component URL, no sign-in, network | `1` |
 
-You need a token the tenant accepts (`b6p auth login`) and edit permission on the component to build or
-publish; view permission is enough for `status`.
+With `--json`, stdout is one document: the build as the platform reports it (`buildId`, `ref`, `sha`, `state`,
+`diagnostics`, `log`, `entryUrl`, `queuedAt`, `finishedAt`, `componentRowVersion`), `null` when there is no
+build to report, or `{ error, errors }` on a failure. Everything for people goes to stderr.
+
+You need a token the tenant accepts (`b6p auth login`); the platform decides who may build, publish or read a
+build, and says so when it refuses.
+
+About the URL read from a clone:
+
+- It is read from the repo's own git config file, without running git: the nearest repo above the current
+  folder answers, worktrees, submodules and bare repos included. `insteadOf` rewrites, `include` files and
+  `GIT_DIR` are not applied; pass the URL when your clone needs one of them.
+- A user name and password in the URL (`https://user:token@host/…`) are dropped. `b6p` signs in with its own
+  stored token, and never prints them.
+- `b6p` signs in to the host the URL names. In a clone you did not make yourself, look at its `origin` first.
 
 ### `b6p auth` — credentials
 
