@@ -227,6 +227,32 @@ platform; the verbs beneath it act on that part.
 > spellings still work but are deprecated, warn on use, and **will be removed in a future release** —
 > the top level is being kept free for other platform subsystems.
 
+### `b6p component` — BlueStep One custom components
+
+| Command | Purpose |
+|---|---|
+| `b6p component build [repo-url] [--ref <branch>] [--no-wait]` | Ask the platform to build the component (default: its `draft` branch) and wait for the result. `--no-wait` returns once the build is queued |
+| `b6p component status [repo-url] [--sha <sha>]` | Show the newest build, or the newest build of one commit |
+| `b6p component publish [repo-url]` | Publish the current draft. The platform refuses unless that exact commit has a `SUCCEEDED` build; publish never builds |
+
+`repo-url` is the component's git URL, `https://<host>/git/component/<name>.git`. Inside a clone of the
+component's repo you can leave it out: it is read from the clone's `origin`. A push to `draft` builds nothing by
+itself, so the usual run after `git push origin draft` is `b6p component build`, then `b6p component publish`.
+
+The platform does the build and every check; `b6p` asks and reports. `build` prints the build's state, the
+builder's diagnostics with file and line, and the artifact URL once it can be served. Building the same commit
+again returns the build that is already queued, running or succeeded; after a `FAILED` build it queues a new
+one. `build` waits up to 15 minutes; when the wait runs out the build goes on, and `status` reads it later.
+
+Exit codes: `0` when the build succeeded (or was queued, with `--no-wait`), when `status` answered (also
+"Never built.") and when the publish went through; `1` when the build `FAILED`, when the platform refused the
+publish (its reason is printed, then the build command to run), and on any error. With `--json`, stdout is the
+build as the platform reports it (`buildId`, `ref`, `sha`, `state`, `diagnostics`, `log`, `entryUrl`,
+`queuedAt`, `finishedAt`, `componentRowVersion`), `null` for a component never built, or `{ error, errors }`.
+
+You need a token the tenant accepts (`b6p auth login`) and edit permission on the component to build or
+publish; view permission is enough for `status`.
+
 ### `b6p auth` — credentials
 
 | Command | Purpose |

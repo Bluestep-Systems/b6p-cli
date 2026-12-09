@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs a b6p-core release that has `core.component` (ComponentService); the dependency is not bumped yet.
+
+### Added
+
+- **`b6p component build | status | publish`** builds and publishes a BlueStep One custom component from a
+  terminal, with no browser. `build [repo-url] [--ref <branch>] [--no-wait]` asks the platform to build the
+  component (its `draft` branch by default), waits, and prints the state and the builder's diagnostics; a
+  `FAILED` build exits `1`. `status [repo-url] [--sha <sha>]` shows the newest build, or the newest build of one
+  commit. `publish [repo-url]` publishes the current draft; the platform refuses unless that exact commit has a
+  `SUCCEEDED` build, and the refusal is printed with the build command to run (exit `1`). `repo-url` is
+  `https://<host>/git/component/<name>.git` and can be left out inside a clone of the component's repo, where it
+  is read from `origin`. `--json` prints the build as the platform reports it.
+
 ## [1.8.1] — 2026-12-08
 
 Requires b6p-core 1.9.2 (bundled).
