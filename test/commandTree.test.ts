@@ -61,6 +61,7 @@ test("the advertised top level is exactly the documented set", () => {
   // decision rather than a drift.
   assert.deepEqual(visibleTopLevel(), [
     "script",
+    "component",
     "auth",
     "kb",
     "marketplace",
@@ -69,6 +70,21 @@ test("the advertised top level is exactly the documented set", () => {
     "report",
     "check-updates",
   ]);
+});
+
+test("component owns build, status and publish, each with an optional repo URL", () => {
+  const component = child(program(), "component");
+  assert.deepEqual(
+    component.commands.map((c) => c.name()).filter((n) => n !== "help"),
+    ["build", "status", "publish"]
+  );
+  for (const verb of component.commands) {
+    assert.match(verb.usage(), /\[repo-url\]/, `${verb.name()} takes an optional repo URL`);
+  }
+  const flags = (name: string): string[] => child(component, name).options.map((o) => o.long ?? "");
+  assert.deepEqual(flags("build"), ["--ref", "--no-wait"]);
+  assert.deepEqual(flags("status"), ["--sha"]);
+  assert.deepEqual(flags("publish"), []);
 });
 
 test("script owns every script-tree verb", () => {

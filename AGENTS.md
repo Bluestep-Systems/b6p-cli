@@ -11,7 +11,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
 ## Hard constraints
 
 - **The command tree is noun-first: `b6p <subsystem> <verb>`.** The top level is a namespace of platform
-  subsystems (`script`, `auth`, `kb`, `marketplace`, `sessions`, `config`), each owning its verbs. **Never add a top-level
+  subsystems (`script`, `component`, `auth`, `kb`, `marketplace`, `sessions`, `config`), each owning its verbs. **Never add a top-level
   verb for platform work** (`b6p push` re-creates the collision the noun-first tree removed); `report`
   and `check-updates` are the two grandfathered exceptions, since they act on this installation. Add a
   command by writing `src/commands/<noun>.ts` exporting `register<Noun>Commands(program)` and adding one
@@ -52,6 +52,24 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   hang off core's `ScriptService` at `core.script` (`push`/`pull`/`audit`/`deploy`/`getSetupUrl`);
   account-level operations (`updateCredentials`, `report`, `setConfig`, `checkForUpdates`) stay
   directly on `core`.
+- **`b6p component build | status | publish` only word what core's `core.component` answers**
+  ([src/commands/component.ts](src/commands/component.ts)). The platform builds, checks and refuses; the CLI
+  sends nothing of its own to `/gql`. Each verb's outcome handling is a function over a small interface
+  (`runBuild` / `runStatus` / `runPublish` over `ComponentOps` and `ComponentIo`), tested without a terminal;
+  a new outcome gets a branch there and a test. Rules that are easy to break:
+  - The repo URL is optional inside a clone: `origin` is read from the repo's own git config by file read (a
+    worktree's or submodule's `.git` file and a bare repo included), never by running git, and the nearest
+    repo answers. `insteadOf`, `include`, `GIT_DIR` are not applied.
+  - A URL's user name and password are dropped before anything else sees it (`withoutCredentials`): a
+    clone's origin often carries a token, and the user never typed that URL.
+  - A printed command goes through `componentCommand`: quoted per `ShellDialect`, and without the URL when it
+    came from the clone.
+  - Exit `1` through `ctx.fail`: a `FAILED` build, a wait that ran out, a publish that did not come back as
+    published, a refused URL. Exit `0`: "never built", a `FAILED` build read by `status`, a queued build.
+  - After a failed publish, `publishFailureHint` says "Nothing was published" only when the platform
+    refused (`fromPlatform`); for an answer that could not be read it says the outcome is unknown and offers
+    `status`. It offers `build` only as the usual reason, never as fact, and not for `FORBIDDEN`.
+  - The builder's text is printed through `printable` (no terminal control characters).
 - **Gateway commands (`kb`, `marketplace`, `auth token`) wrap their body in `runGateway`**
   ([src/gatewayRun.ts](src/gatewayRun.ts)), which turns a core `Err.Gateway*` into
   `ctx.fail(describeGatewayError(err))` so the exit code is non-zero. The "how to fix" text lives only in
@@ -123,7 +141,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   body, silent on success, one `prompt.warn` line on failure, and a renewed-but-unstored token (either error)
   fails the command through `reportUnstoredSecret` (the recovery file's path). Core holds Ctrl-C until a rotation's
   replacement is stored. Only the sign-in commands pass `noRenew`. The script commands,
-  which use the token at tenants, renew the same way through `withCoreRenewing`. **Never renew from
+  and the component commands, which use the token at tenants, renew the same way through `withCoreRenewing`. **Never renew from
   `auth mcp-headers` or `auth git-credential`** (a rotation revokes the old secret at once, cutting the connection
   that asked); both run before Commander and outside `runGateway`, so keep it that way.
 - **Token prefixes are core's** (`Gateway.TOKEN_PREFIXES`: `b6p_g_`, `b6p_t_`, `b6pt_`; `b6p_o_` reserved and

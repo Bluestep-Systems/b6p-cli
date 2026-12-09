@@ -227,6 +227,51 @@ platform; the verbs beneath it act on that part.
 > spellings still work but are deprecated, warn on use, and **will be removed in a future release** —
 > the top level is being kept free for other platform subsystems.
 
+### `b6p component` — BlueStep One custom components
+
+| Command | Purpose |
+|---|---|
+| `b6p component build [repo-url] [--ref <branch>] [--no-wait]` | Ask the platform to build the component (default: its `draft` branch) and wait for the result. `--no-wait` returns once the build is queued |
+| `b6p component status [repo-url] [--sha <sha>]` | Show the newest build, or the newest build of one commit |
+| `b6p component publish [repo-url]` | Publish the current draft. The platform refuses unless that exact commit has a `SUCCEEDED` build; publish never builds |
+
+`repo-url` is the component's git URL, `https://<host>/git/component/<name>.git`. Inside a clone of the
+component's repo you can leave it out: it is read from the clone's `origin`. A push to `draft` builds nothing by
+itself, so the usual run after `git push origin draft` is `b6p component build`, then `b6p component publish`.
+
+The platform does the build and every check; `b6p` asks and reports. `build` prints the build's state, the
+builder's diagnostics with file and line, and the artifact URL once it can be served. Building the same commit
+again returns the build that is already queued, running or succeeded; after a `FAILED` build it queues a new
+one. `build` waits up to 15 minutes, and keeps waiting through a short network or gateway failure. When the wait
+runs out the build is not cancelled; the command prints the `status` command that reads it later. `publish` is
+sent once and never repeated.
+
+| Outcome | Exit |
+|---|---|
+| `build`: the build `SUCCEEDED`, or was queued with `--no-wait` | `0` |
+| `build`: the build `FAILED`, or the wait ran out | `1` |
+| `status`: any answer, also "Never built." and a `FAILED` build (read the `state`) | `0` |
+| `publish`: published | `0` |
+| `publish`: the platform refused. Its reason is printed, then how to go on (the build command, when a missing build may be the reason) | `1` |
+| `publish`: the answer could not be read. It is then not known whether the draft was published; the `status` command is printed | `1` |
+| Any error: unknown component (the names that exist are listed), not a component URL, no sign-in, network | `1` |
+
+With `--json`, stdout is one document: the build as the platform reports it (`buildId`, `ref`, `sha`, `state`,
+`diagnostics`, `log`, `entryUrl`, `queuedAt`, `finishedAt`, `componentRowVersion`), `null` when there is no
+build to report, or `{ error, errors }` on a failure. Everything for people goes to stderr.
+
+You need a token the tenant accepts (`b6p auth login`); the platform decides who may build, publish or read a
+build, and says so when it refuses.
+
+About the URL read from a clone:
+
+- It is read from the repo's own git config file, without running git: the nearest repo above the current
+  folder answers, worktrees, submodules and bare repos included. `insteadOf` rewrites, `include` files and
+  `GIT_DIR` are not applied; pass the URL when your clone needs one of them.
+- A user name and password in the URL (`https://user:token@host/…`) are dropped. `b6p` signs in with its own
+  stored token, and never prints them.
+- `b6p` signs in to the host the URL names. In a clone you did not make yourself, look at its `origin` first.
+
 ### `b6p auth` — credentials
 
 | Command | Purpose |
