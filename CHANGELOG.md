@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Needs a b6p-core release that has `core.component` (ComponentService); the dependency is not bumped yet.
-
 ### Added
 
 - **`b6p component build | status | publish`** builds and publishes a BlueStep One custom component from a
