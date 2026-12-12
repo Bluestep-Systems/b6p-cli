@@ -302,7 +302,17 @@ const addAudit: Registrar = (parent, globals, hidden) =>
           ? resolve(opts.workspace)
           : (core.script.deriveWorkspacePath(filePath) ?? process.cwd());
         if (opts.pull) {
-          await core.script.auditPull({ filePath, workspacePath });
+          try {
+            await core.script.auditPull({ filePath, workspacePath });
+          } catch (e) {
+            // The pull's git refusals (nothing was changed) get the same "what to do" text as `script pull`.
+            const gitMessage = describeGitError(e);
+            if (gitMessage === undefined) {
+              throw e;
+            }
+            fail(gitMessage);
+            return;
+          }
         } else {
           const result = await core.script.audit({ filePath, workspacePath });
           if (result === null) {

@@ -137,6 +137,9 @@ export async function withCore<T>(
     prompt,
     logger,
     progress,
+    // Names the CLI and its version in the `b6p-client` header of every request to BlueStep, so a request in a
+    // server log can be traced to the CLI release that sent it.
+    client: { name: "b6p-cli", version },
     // Without this core leaves `updateService` null and `checkForUpdates()` can
     // only ever report "Update service is not configured". Points at THIS
     // repository — the CLI's own releases — not b6p-core's.

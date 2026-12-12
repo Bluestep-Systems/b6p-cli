@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Requires b6p-core 1.11.0 (bundled).
+
+### Added
+
+- Every request `b6p` makes to BlueStep names the CLI and its version in a `b6p-client` header
+  (`b6p-cli/<version> b6p-core/<version>`), so a request can be traced to the release that sent it (ClickUp
+  1k5g91bv4bn). It carries no user, token or site detail.
+
+### Changed
+
+- A knowledge-base, marketplace or script `draft` folder whose own git config turns `core.autocrlf` on is now
+  refused before anything is read or changed (core 1.11.0's git library would otherwise read CRLF files as LF and
+  could overwrite a local edit). The message (also from `script audit --pull` and `deploy`) says to run `git config --local --unset-all core.autocrlf` in that folder; global
+  git settings do not count.
+- Dependencies: b6p-core 1.11.0 (one isomorphic-git 1.45.7, with its security fixes), commander 15 (ESM-only; the
+  type-check now uses TypeScript's `node20` module setting, which models Node's `require()` of ESM), esbuild 0.28,
+  prettier 3.10.2, `@types/node` 24.19.5.
+
 ## [1.9.0] — 2026-12-09
 
 Requires b6p-core 1.10.0 (bundled).

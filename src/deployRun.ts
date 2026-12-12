@@ -11,6 +11,7 @@ import {
 } from "./author";
 import { pushProblem, SWITCHED_TO_GIT_NOTICE } from "./pushOutcome";
 import { describePublishRefusal, publishRefusalOfError } from "./publishRefusal";
+import { describeGitError } from "./gitErrors";
 
 /**
  * What to do with a deploy config.
@@ -199,10 +200,13 @@ export function describeDeploy(
     if (r.error !== undefined) {
       failed += 1;
       const refusal = publishRefusalOfError(r.error);
+      const gitMessage = refusal ? undefined : describeGitError(r.error);
       errors.push(
         refusal
           ? `${r.target}: ${describePublishRefusal(refusal)}`
-          : `${r.target}: failed: ${r.error instanceof Error ? r.error.message : String(r.error)}`
+          : gitMessage !== undefined
+            ? `${r.target}: ${gitMessage}`
+            : `${r.target}: failed: ${r.error instanceof Error ? r.error.message : String(r.error)}`
       );
     } else {
       const problem = pushProblem({ ...r, liveVerified: null }, snapshots[i] === true, failOnTypeErrors);

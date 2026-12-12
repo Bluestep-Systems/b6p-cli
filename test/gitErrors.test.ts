@@ -46,6 +46,14 @@ describe("describeGitError", () => {
     assert.match(msg, /b6p script push/);
   });
 
+  it("GitAutocrlfError: says nothing changed and how to turn the setting off in the draft", () => {
+    const msg = describeGitError(new bsjsGit.GitAutocrlfError("/w/s/draft", "input")) ?? "";
+    assert.match(msg, /core\.autocrlf to input/);
+    assert.match(msg, /Nothing was changed/);
+    assert.match(msg, /config --local --unset-all core\.autocrlf/);
+    assert.ok(!msg.includes("/w/s/draft"), "the folder is not quoted");
+  });
+
   it("ignores every other error", () => {
     assert.strictEqual(describeGitError(new Error("boom")), undefined);
     assert.strictEqual(describeGitError("GitSwitchDeclinedError"), undefined);
