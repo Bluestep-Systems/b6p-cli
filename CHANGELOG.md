@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] — 2026-12-11
+
 Requires b6p-core 1.11.0 (bundled).
 
 ### Added
