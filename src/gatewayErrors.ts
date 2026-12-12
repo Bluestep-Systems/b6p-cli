@@ -391,6 +391,8 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
         return `${what}\nThat folder path contains a \`.git\` (or \`git~1\`-style) component, which a clone must not be placed under. Choose a different folder.`;
       case "ref-not-found":
         return `${what}\nThe server has no such branch or tag. See \`b6p marketplace list\` for the available tags.`;
+      case "autocrlf":
+        return `${what}\nNothing was changed. b6p keeps the files exactly as they are, so it does not work in a clone that converts line endings. Run \`git config --local --unset-all core.autocrlf\` inside that folder, then try again. Your global git settings do not matter here.`;
       default:
         return assertNever(err.reason);
     }

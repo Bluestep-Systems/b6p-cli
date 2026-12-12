@@ -45,6 +45,14 @@ export function describeGitError(e: unknown): string | undefined {
   if (e instanceof bsjsGit.GitBuildFastForwardBlockedError) {
     return `${e.message}. Nothing was changed.\nTo go on: ${blockedHowTo(e.paths)}`;
   }
+  if (e instanceof bsjsGit.GitAutocrlfError) {
+    return (
+      `${e.message} Nothing was changed.\n` +
+      "b6p keeps the draft's files exactly as they are, so it does not work in a draft folder that converts line " +
+      "endings. Run: git -C <script>/draft config --local --unset-all core.autocrlf  then push or pull again. " +
+      "Your global git settings do not matter here."
+    );
+  }
   if (e instanceof GitSymlinkError) {
     return (
       "Pull refused: incoming files would be written through a symbolic link that leaves the draft folder " +

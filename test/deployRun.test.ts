@@ -2,7 +2,7 @@
 // first and counts what core reported.
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import type { DeployTargetResult } from "@bluestep-systems/b6p-core";
+import { bsjsGit, type DeployTargetResult } from "@bluestep-systems/b6p-core";
 import {
   deployConfigKeyProblem,
   deployFailsOnTypeErrors,
@@ -92,6 +92,14 @@ describe("describeDeploy", () => {
     const out = describeDeploy([OK, { ...OK, target: "https://b/", pushed: false, error: new Error("no author") }]);
     assert.strictEqual(out.exitCode, 1);
     assert.match(out.errors[0], /https:\/\/b\/: failed: no author/);
+  });
+
+  it("a target's git refusal gets the same what-to-do text as script push", () => {
+    const error = new bsjsGit.GitAutocrlfError("/w/s/draft", "input");
+    const out = describeDeploy([OK, { ...OK, target: "https://b/", pushed: false, error }]);
+    assert.strictEqual(out.exitCode, 1);
+    assert.match(out.errors[0], /^https:\/\/b\/: .*core\.autocrlf to input/);
+    assert.match(out.errors[0], /--unset-all core\.autocrlf/);
   });
 
   it("is 1 when a target's publish failed, though its draft was pushed", () => {

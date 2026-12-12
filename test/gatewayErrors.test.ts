@@ -167,6 +167,12 @@ test("every working-copy reason has advice", () => {
   assert.match(text(new Err.GatewayWorkingCopyError("m", "diverged")), /merge or rebase/);
 });
 
+test("autocrlf says nothing changed and how to turn the setting off in that folder", () => {
+  const msg = text(new Err.GatewayWorkingCopyError("m", "autocrlf"));
+  assert.match(msg, /Nothing was changed/);
+  assert.match(msg, /git config --local --unset-all core\.autocrlf/);
+});
+
 test("every knowledge-base reason has advice; wrong-branch says to switch", () => {
   const reasons = ["bad-ref", "not-found", "ambiguous", "unsafe-name", "not-a-kb"] as const;
   for (const r of reasons) {
