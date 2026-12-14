@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Needs b6p-core with the rollout calls (the release after 1.11.0, ClickUp 1k5g91bvcce) and a gateway with the package rollout routes.
+## [1.11.0] — 2026-12-14
+
+Needs b6p-core 1.12.0 (the rollout calls, ClickUp 1k5g91bvcce) and a gateway with the package rollout routes.
 
 ### Added
 
