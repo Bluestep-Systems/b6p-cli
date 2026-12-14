@@ -329,3 +329,23 @@ test("retry of an unknown rollout: not-found, exit 1", async () => {
   assert.equal(r.code, 1);
   assert.match(r.stderr, /holds no record of that rollout/);
 });
+
+test("--wait --quiet prints no progress lines", async () => {
+  const r = await b6p(["--quiet", "marketplace", "push-status", "pkg", OLDER, "--wait"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.doesNotMatch(r.stderr, /tested \d+\/\d+/);
+  assert.match(r.stdout, /stage:\s+APPLIED/);
+});
+
+test("--timeout counts the first lookup: a slow lookup that uses it up ends the wait with no further poll", async () => {
+  gateway.rollouts = [rollout(NEWEST, "TESTING", [consumer("U900001", "WAITING")])];
+  gateway.delayMs = 1_500;
+  try {
+    const r = await b6p(["marketplace", "push-status", "pkg", "--wait", "--timeout", "1"]);
+    assert.equal(r.code, 1);
+    assert.match(r.stderr, /wait ran out/);
+    assert.equal(gateway.requests.filter((q) => q.path.endsWith(`/rollouts/${NEWEST}`)).length, 0);
+  } finally {
+    gateway.delayMs = 0;
+  }
+});

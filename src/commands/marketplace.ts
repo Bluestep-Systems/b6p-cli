@@ -1,4 +1,5 @@
 import { InvalidArgumentError, type Command } from "commander";
+import { isRolloutEnded } from "@bluestep-systems/b6p-core";
 import type {
   GatewayMarketplaceRepo,
   GatewayMarketplaceRepoMetadata,
@@ -482,6 +483,8 @@ async function runPushStatus(
   timeoutMs: number
 ): Promise<void> {
   const market = ctx.core.gateway.marketplace;
+  // The wait's clock starts before the lookup, so the lookup counts against --timeout.
+  const startedAt = performance.now();
   let rollout: GatewayRollout;
   let others: GatewayRollout[] = [];
   if (id === undefined) {
@@ -509,16 +512,22 @@ async function runPushStatus(
     return;
   }
   let lastLine = "";
-  const { rollout: last, timedOut } = await market.waitForRollout(name, rollout.id, {
-    timeoutMs,
-    onProgress: (r) => {
-      const line = progressLine(r);
-      if (line !== lastLine) {
-        lastLine = line;
-        ctx.prompt.info(line);
-      }
-    },
-  });
+  const remaining = timeoutMs - (performance.now() - startedAt);
+  const { rollout: last, timedOut } =
+    remaining <= 0
+      ? { rollout, timedOut: !isRolloutEnded(rollout.stage) }
+      : await market.waitForRollout(name, rollout.id, {
+          timeoutMs: remaining,
+          onProgress: (r) => {
+            const line = progressLine(r);
+            if (line !== lastLine) {
+              lastLine = line;
+              if (ctx.globalOpts.quiet !== true) {
+                ctx.prompt.info(line);
+              }
+            }
+          },
+        });
   const applied = fullyApplied(last) && !timedOut;
   printResult(ctx, describeRollout(last), { rollout: last, applied, timedOut });
   if (!applied) {
