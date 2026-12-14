@@ -522,3 +522,32 @@ test("a knowledge-base page error says what to do for each reason", () => {
     assert.match(t, remedy, args[1]);
   }
 });
+
+test("rollout errors say what to do: not behind, unreadable consumers, and the 503 codes", () => {
+  const notBehind = text(new Err.GatewayRolloutNotBehindError("m"));
+  assert.match(notBehind, /Only a BEHIND rollout can be retried/);
+  const unreadable = text(new Err.GatewayConsumersUnreadableError("m"));
+  assert.match(unreadable, /Nothing was pushed/);
+  assert.match(unreadable, /applied before package locks/);
+  assert.match(unreadable, /Apply that set again/);
+  assert.match(text(new Err.GatewayUnavailableError("m", 503, "rollout-unavailable")), /shutting down/);
+  assert.match(text(new Err.GatewayUnavailableError("m", 503, "rollout-unconfigured")), /no key to sign/);
+  assert.match(text(new Err.GatewayUnavailableError("m", 503, "consumers-unavailable")), /Push again in a minute/);
+});
+
+test("push-status and retry name the rollout command in their not-found and not-permitted text", () => {
+  const notFound = describeGatewayError(new Err.GatewayNotFoundError("m", "not-found"), {
+    operation: "marketplace-push-status",
+    repo: "pkg",
+  });
+  assert.match(notFound ?? "", /holds no record of that rollout/);
+  assert.match(notFound ?? "", /b6p marketplace push-status pkg/);
+  const denied = describeGatewayError(new Err.GatewayNotPermittedError("m", "not-permitted", null, null, null), {
+    operation: "marketplace-retry",
+  });
+  assert.match(denied ?? "", /Only fleet super users may retry marketplace rollouts/);
+  const read = describeGatewayError(new Err.GatewayNotPermittedError("m", "not-permitted", null, null, null), {
+    operation: "marketplace-push-status",
+  });
+  assert.match(read ?? "", /Only fleet super users may read marketplace rollouts/);
+});

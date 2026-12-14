@@ -367,10 +367,12 @@ not answer, or `null`) and `source` (for `not-found`: `gateway` or `clone`).
 | `b6p marketplace archive <name>` / `unarchive <name>` | Make a repository read-only (clone and fetch work; push, edit and rename are refused) or writable again. Super users only |
 | `b6p marketplace rename <name> <new-name>` | Rename; prints the new clone URL. Clones of the old URL keep working through a redirect; point one at the new URL with `git remote set-url origin <url>`. Super users only; refused while archived |
 | `b6p marketplace delete <name>` | Rename the repository to an archived tombstone `_deleted-<id>-<name>`; nothing is destroyed and the name can be created again. Asks you to type the name, or pass `--yes`. Super users only |
+| `b6p marketplace push-status <name> [id] [--wait] [--timeout <seconds>]` | What the gateway did with a push to a marketplace repository (a *rollout*): the newest one, or the one with that id, with each organization's status, code and reason (organizations that need attention first, then those still waiting); the older ones are listed briefly. `--wait` polls (a pause of one second growing to ten) until the rollout is over, printing progress such as `TESTING: tested 12/40, applied 0/40` to stderr, and exits 0 only when every organization applied; a refused, expired, stale or partly applied rollout, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out all exit 1, naming the organizations. `--timeout` is in seconds (default 1800); the rollout goes on without you. Reading a rollout without `--wait` always exits 0. Fleet super users only |
+| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]` | Apply a `BEHIND` rollout's left-behind organizations again, as the user who pushed it; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. Fleet super users only |
 | `b6p marketplace tombstones` | List deleted repositories: tombstone, original name, id, archived. Super users only |
 | `b6p marketplace purge <tombstone>` | **Irreversible**: destroys a tombstone, its history and tags with it. Asks you to type the tombstone name, or pass `--confirm-purge` (`--yes` alone never purges). Needs `registry:push`, a fleet super user and the history-manager grant |
 
-A plain working clone, unrelated to any script. There is no push.
+A plain working clone, unrelated to any script. There is no push of its own: push with plain `git`. A push to a marketplace repository returns at once (`accepted, pending: testing N organizations`); the gateway then tests it in every organization that runs the package, moves the repository, and applies it to each organization as the pusher. `push-status` shows how that went, and `git push` followed by `b6p marketplace push-status <name> --wait` gives a script a pass or fail.
 
 ### Gateway token scopes
 
@@ -385,7 +387,7 @@ change it with `b6p config set gatewayUrl <url>`) using the same stored token. `
 | `kb:push` | `kb push` |
 | `kb:manage` | `kb create`, and the change in `kb set` (super users) |
 | `registry:read` | `marketplace list`, `marketplace get`, `marketplace pull` |
-| `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge` (fleet super users; `purge` also needs the history-manager grant) |
+| `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (fleet super users; `purge` also needs the history-manager grant) |
 | `tokens:self` | `auth token …` |
 | `kb:rewrite` | rewriting a knowledge base's history (not a `b6p` command); mintable and rotatable here only if the token b6p uses holds it |
 

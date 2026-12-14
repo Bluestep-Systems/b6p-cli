@@ -1,14 +1,22 @@
-import type { Command } from "commander";
-import type { GatewayMarketplaceRepo, GatewayMarketplaceRepoMetadata } from "@bluestep-systems/b6p-core";
+import { InvalidArgumentError, type Command } from "commander";
+import { isRolloutEnded } from "@bluestep-systems/b6p-core";
+import type {
+  GatewayMarketplaceRepo,
+  GatewayMarketplaceRepoMetadata,
+  GatewayRollout,
+} from "@bluestep-systems/b6p-core";
 import { withCore, type CliContext, type GlobalOpts } from "../context";
 import { formatTable, printResult, runGateway } from "../gatewayRun";
 import { NonInteractiveInputError } from "../providers/CliPrompt";
+import { describeOthers, describeRollout, fullyApplied, progressLine, waitFailure } from "../rolloutOutput";
 
 /**
  * Mount the global marketplace at `b6p marketplace <verb>`: list repos, show one and pull a plain working
  * clone (all `registry:read`), and manage a repo's lifecycle (`registry:push`, a fleet super): create, edit,
  * archive, unarchive, rename, delete (a tombstone), list tombstones and purge one (which also needs the
- * history-manager grant). There is no push of its own: a created repo is pushed with plain git.
+ * history-manager grant). There is no push of its own: a created repo is pushed with plain git; what the gateway
+ * does with a push is read with `push-status` (a fleet super; `--wait` follows it) and a rollout left behind is
+ * re-driven with `retry`.
  * @lastreviewed null
  */
 export function registerMarketplaceCommands(program: Command): void {
@@ -297,6 +305,101 @@ export function registerMarketplaceCommands(program: Command): void {
     });
 
   market
+    .command("push-status <name> [id]")
+    .description(
+      "Show what the gateway did with a push to a marketplace repository: the newest rollout (or the one with that id), organization by organization. --wait follows it to the end and exits non-zero unless every organization applied (needs registry:push and a fleet super user)"
+    )
+    .option("--wait", "Poll until the rollout is over, printing progress; exit 0 only when every organization applied")
+    .option(
+      "--timeout <seconds>",
+      `With --wait: stop waiting after this many seconds (default ${DEFAULT_WAIT_SECONDS}). The rollout goes on without you`,
+      parseSeconds
+    )
+    .action(async (name: string, id: string | undefined, opts: { wait?: boolean; timeout?: number }) => {
+      await withCore(
+        globals(),
+        async (ctx) => {
+          if (opts.timeout !== undefined && opts.wait !== true) {
+            ctx.fail("--timeout only means something with --wait. Nothing was sent.");
+            return;
+          }
+          await runGateway(
+            ctx,
+            async () => {
+              await runPushStatus(ctx, name, id, opts.wait === true, (opts.timeout ?? DEFAULT_WAIT_SECONDS) * 1_000);
+            },
+            { operation: "marketplace-push-status", repo: name }
+          );
+        },
+        "Reading rollout…"
+      );
+    });
+
+  market
+    .command("retry <name> <id>")
+    .description(
+      "Apply a BEHIND rollout's left-behind organizations again, as the original pusher (needs registry:push and a fleet super user). Asks you to type the repository name, or pass --yes. --wait follows the retry to the end, as push-status --wait does"
+    )
+    .option("--wait", "Poll until the retried rollout is over; exit 0 only when every organization applied")
+    .option(
+      "--timeout <seconds>",
+      `With --wait: stop waiting after this many seconds (default ${DEFAULT_WAIT_SECONDS}). The rollout goes on without you`,
+      parseSeconds
+    )
+    .action(async (name: string, id: string, opts: { wait?: boolean; timeout?: number }) => {
+      await withCore(
+        globals(),
+        async (ctx) => {
+          if (opts.timeout !== undefined && opts.wait !== true) {
+            ctx.fail("--timeout only means something with --wait. Nothing was sent.");
+            return;
+          }
+          await runGateway(
+            ctx,
+            async () => {
+              const before = await ctx.core.gateway.marketplace.rollout(name, id);
+              if (before.stage !== "BEHIND") {
+                ctx.fail(
+                  `Rollout ${id} of ${name} is ${before.stage}, not BEHIND, so no organization is left behind to apply again. Nothing was changed. See \`b6p marketplace push-status ${name} ${id}\`.`
+                );
+                return;
+              }
+              const left = before.counts.BEHIND;
+              const warning =
+                `This applies rollout ${id} of ${name} again in ${left} organization${left === 1 ? "" : "s"} left behind, ` +
+                `acting as the user who pushed it, and records you as the one who retried.`;
+              if (
+                !(await confirmByTyping(ctx, {
+                  warning,
+                  expected: name,
+                  yesAccepted: true,
+                  verb: "retry",
+                  past: "retried",
+                }))
+              ) {
+                return;
+              }
+              const startedAt = performance.now();
+              const now = await ctx.core.gateway.marketplace.retryRollout(name, id);
+              if (opts.wait === true) {
+                await followRollout(ctx, name, now, startedAt, (opts.timeout ?? DEFAULT_WAIT_SECONDS) * 1_000);
+                return;
+              }
+              printResult(
+                ctx,
+                `Retrying rollout ${now.id} of ${name}: ${progressLine(now)}\n` +
+                  `Follow it with: b6p marketplace push-status ${name} ${now.id} --wait`,
+                { rollout: now }
+              );
+            },
+            { operation: "marketplace-retry", repo: name }
+          );
+        },
+        "Retrying rollout…"
+      );
+    });
+
+  market
     .command("tombstones")
     .description("List deleted marketplace repositories awaiting a purge (needs registry:push and a fleet super user)")
     .action(async () => {
@@ -361,6 +464,110 @@ export function registerMarketplaceCommands(program: Command): void {
 }
 
 /**
+ * How long `push-status --wait` waits when `--timeout` is not given: a rollout tests and applies every organization
+ * that runs the package, so it can take a while.
+ * @lastreviewed null
+ */
+const DEFAULT_WAIT_SECONDS = 1_800;
+
+/**
+ * Commander parser for `--timeout`: a whole number of seconds, at least one.
+ * @lastreviewed null
+ */
+function parseSeconds(value: string): number {
+  if (!/^[0-9]{1,7}$/.test(value) || Number(value) < 1) {
+    throw new InvalidArgumentError("Give a whole number of seconds, at least 1.");
+  }
+  return Number(value);
+}
+
+/**
+ * `b6p marketplace push-status`: read the rollout (the newest when `id` is absent, with the others listed briefly)
+ * and print it. With `wait`, poll it to its end, printing a progress line each time it changes, and fail unless the
+ * push reached every organization.
+ *
+ * Reading is not a failure whatever the rollout says (a refused push is an answer); only `--wait` turns an outcome
+ * other than "applied everywhere", or a wait that ran out, into exit 1.
+ * @lastreviewed null
+ */
+async function runPushStatus(
+  ctx: CliContext,
+  name: string,
+  id: string | undefined,
+  wait: boolean,
+  timeoutMs: number
+): Promise<void> {
+  const market = ctx.core.gateway.marketplace;
+  // The wait's clock starts before the lookup, so the lookup counts against --timeout.
+  const startedAt = performance.now();
+  let rollout: GatewayRollout;
+  let others: GatewayRollout[] = [];
+  if (id === undefined) {
+    const all = await market.rollouts(name);
+    if (all.length === 0) {
+      printResult(
+        ctx,
+        `No rollout of ${name}: the gateway holds no record of a push to it (none was made while it recorded them, or the record has expired).`,
+        { rollout: null, others: [] }
+      );
+      if (wait) {
+        ctx.fail(`There is no rollout of ${name} to wait for. Push first, then run this again.`);
+      }
+      return;
+    }
+    [rollout, ...others] = all;
+  } else {
+    rollout = await market.rollout(name, id);
+  }
+  if (!wait) {
+    printResult(ctx, [describeRollout(rollout), describeOthers(others)].filter((t) => t !== "").join("\n\n"), {
+      rollout,
+      others,
+    });
+    return;
+  }
+  await followRollout(ctx, name, rollout, startedAt, timeoutMs);
+}
+
+/**
+ * Follow `rollout` to its end with core's `waitForRollout`, for `push-status --wait` and `retry --wait`: progress
+ * lines (silent under `--quiet` and `--json`) as it changes, then the rollout as it ended, and a failure unless
+ * the push reached every organization. `startedAt` (a `performance.now()` reading) is when the command's clock
+ * started, so work done before this call counts against `timeoutMs`; when none is left, no poll is made.
+ * @lastreviewed null
+ */
+async function followRollout(
+  ctx: CliContext,
+  name: string,
+  rollout: GatewayRollout,
+  startedAt: number,
+  timeoutMs: number
+): Promise<void> {
+  let lastLine = "";
+  const remaining = timeoutMs - (performance.now() - startedAt);
+  const { rollout: last, timedOut } =
+    remaining <= 0
+      ? { rollout, timedOut: !isRolloutEnded(rollout.stage) }
+      : await ctx.core.gateway.marketplace.waitForRollout(name, rollout.id, {
+          timeoutMs: remaining,
+          onProgress: (r) => {
+            const line = progressLine(r);
+            if (line !== lastLine) {
+              lastLine = line;
+              if (ctx.globalOpts.quiet !== true) {
+                ctx.prompt.info(line);
+              }
+            }
+          },
+        });
+  const applied = fullyApplied(last) && !timedOut;
+  printResult(ctx, describeRollout(last), { rollout: last, applied, timedOut });
+  if (!applied) {
+    ctx.fail(waitFailure(last, timedOut));
+  }
+}
+
+/**
  * The lines that describe one repository.
  * @lastreviewed null
  */
@@ -397,9 +604,12 @@ async function confirmByTyping(
     yesAccepted: boolean;
     confirmFlag?: { name: string; given: boolean };
     verb: string;
+    /** The verb as "nothing was ..." says it; defaults to `verb` plus `d`. */
+    past?: string;
   }
 ): Promise<boolean> {
   const { warning, expected, yesAccepted, confirmFlag, verb } = opts;
+  const past = opts.past ?? `${verb}d`;
   if (confirmFlag?.given) {
     ctx.prompt.warn(`${warning} Going ahead because ${confirmFlag.name} was passed.`);
     return true;
@@ -410,7 +620,7 @@ async function confirmByTyping(
       return true;
     }
     ctx.fail(
-      `${warning}\n--yes alone never does this. Pass ${confirmFlag?.name ?? "the command's own flag"} to ${verb} it. Nothing was ${verb}d.`
+      `${warning}\n--yes alone never does this. Pass ${confirmFlag?.name ?? "the command's own flag"} to ${verb} it. Nothing was ${past}.`
     );
     return false;
   }
@@ -422,13 +632,13 @@ async function confirmByTyping(
     });
   } catch (err) {
     if (err instanceof NonInteractiveInputError) {
-      ctx.fail(`There is no terminal to ask in, so nothing was ${verb}d. Pass ${how} to ${verb} without asking.`);
+      ctx.fail(`There is no terminal to ask in, so nothing was ${past}. Pass ${how} to ${verb} without asking.`);
       return false;
     }
     throw err;
   }
   if (answer?.trim() !== expected) {
-    ctx.fail(`Cancelled: nothing was ${verb}d.`);
+    ctx.fail(`Cancelled: nothing was ${past}.`);
     return false;
   }
   return true;
