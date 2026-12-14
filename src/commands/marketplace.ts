@@ -338,12 +338,22 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("retry <name> <id>")
     .description(
-      "Apply a BEHIND rollout's left-behind organizations again, as the original pusher (needs registry:push and a fleet super user). Asks you to type the repository name, or pass --yes"
+      "Apply a BEHIND rollout's left-behind organizations again, as the original pusher (needs registry:push and a fleet super user). Asks you to type the repository name, or pass --yes. --wait follows the retry to the end, as push-status --wait does"
     )
-    .action(async (name: string, id: string) => {
+    .option("--wait", "Poll until the retried rollout is over; exit 0 only when every organization applied")
+    .option(
+      "--timeout <seconds>",
+      `With --wait: stop waiting after this many seconds (default ${DEFAULT_WAIT_SECONDS}). The rollout goes on without you`,
+      parseSeconds
+    )
+    .action(async (name: string, id: string, opts: { wait?: boolean; timeout?: number }) => {
       await withCore(
         globals(),
         async (ctx) => {
+          if (opts.timeout !== undefined && opts.wait !== true) {
+            ctx.fail("--timeout only means something with --wait. Nothing was sent.");
+            return;
+          }
           await runGateway(
             ctx,
             async () => {
@@ -369,7 +379,12 @@ export function registerMarketplaceCommands(program: Command): void {
               ) {
                 return;
               }
+              const startedAt = performance.now();
               const now = await ctx.core.gateway.marketplace.retryRollout(name, id);
+              if (opts.wait === true) {
+                await followRollout(ctx, name, now, startedAt, (opts.timeout ?? DEFAULT_WAIT_SECONDS) * 1_000);
+                return;
+              }
               printResult(
                 ctx,
                 `Retrying rollout ${now.id} of ${name}: ${progressLine(now)}\n` +
@@ -511,12 +526,29 @@ async function runPushStatus(
     });
     return;
   }
+  await followRollout(ctx, name, rollout, startedAt, timeoutMs);
+}
+
+/**
+ * Follow `rollout` to its end with core's `waitForRollout`, for `push-status --wait` and `retry --wait`: progress
+ * lines (silent under `--quiet` and `--json`) as it changes, then the rollout as it ended, and a failure unless
+ * the push reached every organization. `startedAt` (a `performance.now()` reading) is when the command's clock
+ * started, so work done before this call counts against `timeoutMs`; when none is left, no poll is made.
+ * @lastreviewed null
+ */
+async function followRollout(
+  ctx: CliContext,
+  name: string,
+  rollout: GatewayRollout,
+  startedAt: number,
+  timeoutMs: number
+): Promise<void> {
   let lastLine = "";
   const remaining = timeoutMs - (performance.now() - startedAt);
   const { rollout: last, timedOut } =
     remaining <= 0
       ? { rollout, timedOut: !isRolloutEnded(rollout.stage) }
-      : await market.waitForRollout(name, rollout.id, {
+      : await ctx.core.gateway.marketplace.waitForRollout(name, rollout.id, {
           timeoutMs: remaining,
           onProgress: (r) => {
             const line = progressLine(r);

@@ -76,6 +76,15 @@ export function troubledConsumers(rollout: GatewayRollout): GatewayRolloutConsum
 }
 
 /**
+ * The organizations still waiting to be asked, with nothing wrong yet: listed after the troubled ones so a rollout
+ * that is still going (or a wait that ran out) names who is outstanding.
+ * @lastreviewed null
+ */
+export function pendingConsumers(rollout: GatewayRollout): GatewayRolloutConsumer[] {
+  return rollout.consumers.filter((c) => c.status === "WAITING" && c.code === null);
+}
+
+/**
  * Whether the push reached every organization: the rollout is `APPLIED` and no organization is `BEHIND` or `REFUSED`.
  * Only this is success for `--wait`.
  * @lastreviewed null
@@ -112,12 +121,15 @@ export function describeRollout(rollout: GatewayRollout): string {
   }
   lines.push("", stageAdvice(rollout));
   const troubled = troubledConsumers(rollout);
-  if (troubled.length > 0) {
-    lines.push("", `Organizations that need attention (${troubled.length} of ${rollout.counts.total}):`);
+  const pending = pendingConsumers(rollout);
+  const listed = [...troubled, ...pending];
+  if (listed.length > 0) {
+    const heading = pending.length > 0 ? "need attention or are pending" : "need attention";
+    lines.push("", `Organizations that ${heading} (${listed.length} of ${rollout.counts.total}):`);
     lines.push(
       formatTable(
         ["ORGANIZATION", "SETS", "STATUS", "CODE", "REASON"],
-        troubled.map((c) => [c.tenant, c.sets.join(","), c.status, c.code ?? "", c.reason ?? ""])
+        listed.map((c) => [c.tenant, c.sets.join(","), c.status, c.code ?? "", c.reason ?? ""])
       )
     );
   }

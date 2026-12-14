@@ -349,3 +349,68 @@ test("--timeout counts the first lookup: a slow lookup that uses it up ends the 
     gateway.delayMs = 0;
   }
 });
+
+test("push-status names the organization still waiting, and so does a wait that ran out", async () => {
+  gateway.rollouts = [rollout(NEWEST, "APPLYING", [consumer("U900001", "APPLIED"), consumer("U900002", "WAITING")])];
+  const plain = await b6p(["marketplace", "push-status", "pkg"]);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.match(plain.stdout, /need attention or are pending \(1 of 2\)/);
+  assert.match(plain.stdout, /U900002\s+s1\s+WAITING/);
+  const waited = await b6p(["marketplace", "push-status", "pkg", "--wait", "--timeout", "1"]);
+  assert.equal(waited.code, 1);
+  assert.match(waited.stderr, /wait ran out/);
+  assert.match(waited.stdout, /U900002\s+s1\s+WAITING/);
+});
+
+test("retry --wait follows the retried rollout to its end and exits 0", async () => {
+  setTimeout(() => {
+    const r = gateway.rollouts[0];
+    r.stage = "APPLIED";
+    r.consumers.forEach((c) => (c.status = "APPLIED"));
+    r.counts = { ...r.counts, WAITING: 0, BEHIND: 0, APPLIED: r.consumers.length };
+  }, 1_300);
+  const r = await b6p(["--yes", "marketplace", "retry", "pkg", NEWEST, "--wait"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /APPLYING: tested 2\/2, applied 1\/2/);
+  assert.match(r.stderr, /APPLIED: tested 2\/2, applied 2\/2/);
+  assert.match(r.stdout, /Applied in every organization/);
+  assert.doesNotMatch(r.stdout, /Follow it with/);
+  assert.deepEqual(writes(), [`POST /api/v1/registry/repos/pkg/rollouts/${NEWEST}/retry`]);
+});
+
+test("retry --wait --timeout: a retry still going when the time runs out exits 1, naming who is outstanding", async () => {
+  const r = await b6p(["--yes", "marketplace", "retry", "pkg", NEWEST, "--wait", "--timeout", "1"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /wait ran out/);
+  assert.match(r.stdout, /U900002\s+s1\s+WAITING/);
+  assert.equal(writes().length, 1);
+});
+
+test("retry --wait --quiet prints no progress; --json is one document", async () => {
+  setTimeout(() => {
+    const r = gateway.rollouts[0];
+    r.stage = "APPLIED";
+    r.consumers.forEach((c) => (c.status = "APPLIED"));
+    r.counts = { ...r.counts, WAITING: 0, BEHIND: 0, APPLIED: r.consumers.length };
+  }, 300);
+  const q = await b6p(["--yes", "--quiet", "marketplace", "retry", "pkg", NEWEST, "--wait"]);
+  assert.equal(q.code, 0, q.stderr);
+  assert.doesNotMatch(q.stderr, /tested \d+\/\d+/);
+  gateway.rollouts[0].stage = "BEHIND";
+  gateway.rollouts[0].consumers[1].status = "BEHIND";
+  gateway.rollouts[0].counts = { ...gateway.rollouts[0].counts, BEHIND: 1, APPLIED: 1 };
+  setTimeout(() => {
+    gateway.rollouts[0].stage = "APPLIED";
+    gateway.rollouts[0].consumers.forEach((c) => (c.status = "APPLIED"));
+  }, 300);
+  const j = JSON.parse((await b6p(["--yes", "--json", "marketplace", "retry", "pkg", NEWEST, "--wait"])).stdout);
+  assert.equal(j.applied, true);
+  assert.equal(j.rollout.stage, "APPLIED");
+});
+
+test("retry --timeout without --wait is refused before anything is sent", async () => {
+  const r = await b6p(["--yes", "marketplace", "retry", "pkg", NEWEST, "--timeout", "5"]);
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /--timeout only means something with --wait/);
+  assert.equal(gateway.requests.length, 0);
+});

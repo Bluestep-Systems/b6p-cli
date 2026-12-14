@@ -12,6 +12,7 @@ import {
   describeOthers,
   describeRollout,
   fullyApplied,
+  pendingConsumers,
   progressLine,
   troubledConsumers,
   waitFailure,
@@ -204,5 +205,22 @@ test("wait failures: a timeout tells how to follow on; the others name the organ
   assert.match(
     waitFailure(rollout("REFUSED", [consumer("U3", "REFUSED", "DRIFTED", "x")]), false),
     /refused and discarded\. Organizations: U3 \(REFUSED DRIFTED\)/
+  );
+});
+
+test("describing an APPLYING rollout lists the waiting organization after the troubled ones", () => {
+  const r = rollout("APPLYING", [
+    consumer("U900001", "APPLIED"),
+    consumer("U900002", "WAITING"),
+    consumer("U900003", "BEHIND", "STALE", "moved"),
+  ]);
+  const text = describeRollout(r);
+  assert.match(text, /Organizations that need attention or are pending \(2 of 3\)/);
+  assert.match(text, /U900002\s+s1\s+WAITING/);
+  assert.doesNotMatch(text, /U900001/);
+  assert.ok(text.indexOf("U900003") < text.indexOf("U900002"), "troubled first, pending after");
+  assert.deepEqual(
+    pendingConsumers(r).map((c) => c.tenant),
+    ["U900002"]
   );
 });

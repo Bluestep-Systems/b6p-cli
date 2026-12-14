@@ -18,7 +18,10 @@ Needs b6p-core with the rollout calls (the release after 1.11.0, ClickUp 1k5g91b
   stale or partly applied rollouts, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out
   exit 1, naming the organizations. **`--timeout <seconds>`** (default 1800) bounds the wait.
 - **`b6p marketplace retry <name> <id>`** applies a `BEHIND` rollout's left-behind organizations again as the original
-  pusher. It asks you to type the repository name, or pass `--yes`.
+  pusher. It asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end
+  exactly as `push-status --wait` does.
+- Human output lists the organizations still waiting after those that need attention, so a wait that ran out names who
+  is outstanding. Progress lines honour `--quiet`, and `--timeout` counts the first lookup.
 - Error text for `409 rollout-not-behind`, `422 consumers-unreadable`, `503 rollout-unavailable`, `503 rollout-unconfigured`
   and `503 consumers-unavailable`.
 
