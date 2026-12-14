@@ -176,6 +176,8 @@ test("kb, marketplace and auth token own their gateway verbs", () => {
     "unarchive",
     "rename",
     "delete",
+    "push-status",
+    "retry",
     "tombstones",
     "purge",
   ]);

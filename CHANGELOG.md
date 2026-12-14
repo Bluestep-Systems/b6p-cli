@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs b6p-core with the rollout calls (the release after 1.11.0, ClickUp 1k5g91bvcce) and a gateway with the package rollout routes.
+
+### Added
+
+- **`b6p marketplace push-status <name> [id]`** shows what the gateway did with a push to a marketplace repository: the
+  newest rollout (or the one with that id), organization by organization, the older ones listed briefly; `--json` as
+  the other marketplace commands. **`--wait`** polls until the rollout is over, printing progress lines to stderr
+  (`TESTING: tested 12/40, applied 0/40`), and exits 0 only when every organization applied; refused, expired,
+  stale or partly applied rollouts, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out
+  exit 1, naming the organizations. **`--timeout <seconds>`** (default 1800) bounds the wait.
+- **`b6p marketplace retry <name> <id>`** applies a `BEHIND` rollout's left-behind organizations again as the original
+  pusher. It asks you to type the repository name, or pass `--yes`.
+- Error text for `409 rollout-not-behind`, `422 consumers-unreadable`, `503 rollout-unavailable`, `503 rollout-unconfigured`
+  and `503 consumers-unavailable`.
+
 ## [1.10.0] — 2026-12-11
 
 Requires b6p-core 1.11.0 (bundled).

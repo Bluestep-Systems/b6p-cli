@@ -70,6 +70,10 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
     refused (`fromPlatform`); for an answer that could not be read it says the outcome is unknown and offers
     `status`. It offers `build` only as the usual reason, never as fact, and not for `FORBIDDEN`.
   - The builder's text is printed through `printable` (no terminal control characters).
+- **`b6p marketplace push-status` only words what core's rollout calls answer** ([src/rolloutOutput.ts](src/rolloutOutput.ts); polling and
+  its backoff live in core's `waitForRollout`). Reading a rollout exits `0` whatever its stage (a refused push is an answer);
+  only `--wait` fails, and it passes only when `fullyApplied` (stage `APPLIED`, no organization `BEHIND` or `REFUSED`). Progress
+  goes through `prompt.info` (stderr, silent under `--json`), never stdout. Organizations are named as the gateway names them.
 - **Gateway commands (`kb`, `marketplace`, `auth token`) wrap their body in `runGateway`**
   ([src/gatewayRun.ts](src/gatewayRun.ts)), which turns a core `Err.Gateway*` into
   `ctx.fail(describeGatewayError(err))` so the exit code is non-zero. The "how to fix" text lives only in

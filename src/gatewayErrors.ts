@@ -72,7 +72,9 @@ export type GatewayOperation =
   | "marketplace-rename"
   | "marketplace-delete"
   | "marketplace-tombstones"
-  | "marketplace-purge";
+  | "marketplace-purge"
+  | "marketplace-push-status"
+  | "marketplace-retry";
 
 /**
  * The verb a marketplace write is, for "Only fleet super users may ...".
@@ -86,6 +88,8 @@ const MARKETPLACE_WRITE_VERB: Partial<Record<GatewayOperation, string>> = {
   "marketplace-rename": "rename marketplace repositories",
   "marketplace-delete": "delete marketplace repositories",
   "marketplace-tombstones": "list deleted marketplace repositories",
+  "marketplace-push-status": "read marketplace rollouts",
+  "marketplace-retry": "retry marketplace rollouts",
 };
 
 /**
@@ -283,6 +287,13 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
   if (err instanceof Err.GatewayNotPermittedError) {
     return `${what}\nYour account is not allowed to do this, whatever the token's scopes. Ask someone who manages the target.`;
   }
+  if (
+    err instanceof Err.GatewayNotFoundError &&
+    (context.operation === "marketplace-push-status" || context.operation === "marketplace-retry")
+  ) {
+    const name = context.repo ?? "<name>";
+    return `${what}\nNo marketplace repository has that name, or the gateway holds no record of that rollout (it keeps a record for a limited time). \`b6p marketplace push-status ${name}\` shows the rollouts it does hold.`;
+  }
   if (err instanceof Err.GatewayNotFoundError && context.operation === "marketplace-purge") {
     return `${what}\nNo tombstone has exactly that name (it is \`_deleted-<id>-<name>\`, as \`b6p marketplace delete\` printed it). It may already be purged. See \`b6p marketplace tombstones\`.`;
   }
@@ -310,6 +321,13 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
   }
   if (err instanceof Err.GatewayRepoExistsError) {
     return `${what}\nThat name already holds a repository with history, an archived repository, or one that differs only in case. Nothing was changed. Choose another name (\`b6p marketplace list\` shows the repositories that exist).`;
+  }
+  if (err instanceof Err.GatewayRolloutNotBehindError) {
+    const name = context.repo ?? "<name>";
+    return `${what}\nNothing was changed. Only a BEHIND rollout can be retried; see its stage with \`b6p marketplace push-status ${name}\`.`;
+  }
+  if (err instanceof Err.GatewayConsumersUnreadableError) {
+    return `${what}\nNothing was pushed, and pushing again will not help yet. An organization runs this package from a set applied before package locks existed, so the gateway cannot tell what the push would reach. Apply that set again in that organization (the gateway names none), then push again.`;
   }
   if (err instanceof Err.GatewayRewriteInProgressError) {
     return `${what}\nAnother change or push to that repository is under way. Nothing was changed; try again shortly.`;
@@ -344,6 +362,15 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
     context.access !== undefined
   ) {
     return `${what}\nweb-global, which holds the registry, did not answer, so it is not known whether the change was made. Check before trying again: run \`b6p kb set <name> --access ${context.access}\`, which reads the knowledge base first and prints its access without changing it if it is already so. If it keeps failing, web-global may not support \`--access ${context.access}\` yet.`;
+  }
+  if (err instanceof Err.GatewayUnavailableError && err.code === "rollout-unavailable") {
+    return `${what}\nThe gateway replica that took this is shutting down. Nothing was changed; run the command again.`;
+  }
+  if (err instanceof Err.GatewayUnavailableError && err.code === "rollout-unconfigured") {
+    return `${what}\nNothing was pushed. The marketplace cannot test a push in the organizations yet: the gateway has no key to sign those calls with. Tell the gateway's operators.`;
+  }
+  if (err instanceof Err.GatewayUnavailableError && err.code === "consumers-unavailable") {
+    return `${what}\nNothing was pushed. The gateway could not read which organizations run this package. Push again in a minute; if it keeps failing, tell the gateway's operators.`;
   }
   if (err instanceof Err.GatewayUnavailableError && err.code === "registry-unavailable") {
     return `${what}\nThe gateway could not get an answer from web-global, which holds the registry. Try again in a minute; if it keeps failing, tell the gateway's operators.`;
