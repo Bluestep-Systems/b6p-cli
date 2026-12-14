@@ -38,7 +38,7 @@
     "prepublishOnly": "npm run clean && npm run check-types && npm run compile"
   },
   "devDependencies": {
-    "@bluestep-systems/b6p-core": "1.11.0",
+    "@bluestep-systems/b6p-core": "1.12.0",
     "@types/node": "^24.19.5",
     "commander": "^15.1.0",
     "esbuild": "^0.28.2",
