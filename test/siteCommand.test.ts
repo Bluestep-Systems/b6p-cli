@@ -75,14 +75,38 @@ test("resolveHost: --host wins, then the repo URL, then the clone's origin, else
       fromClone: false,
     });
     assert.throws(() => resolveHost("http://third.example.net", undefined, root, root), /https address/);
-    assert.throws(() => resolveHost(undefined, "ssh://other.example.net/x.git", root, root), /https URL/);
+    assert.throws(() => resolveHost(undefined, "ssh://other.example.net/x.git", root, root), /general repo URL/);
   });
 });
 
-test("resolveHost ignores a clone whose origin is not https and asks for --host", () => {
+test("resolveHost infers a tenant only from a BlueStep general repo URL: a github.com origin is never one", () => {
   inTemp((root) => {
-    cloneIn(root, '[remote "origin"]\n\turl = git@github.com:org/repo.git\n');
+    cloneIn(root, '[remote "origin"]\n\turl = https://github.com/org/repo.git\n');
     assert.throws(() => resolveHost(undefined, undefined, root, root), /--host/);
+    assert.throws(
+      () => resolveHost(undefined, "https://github.com/org/repo.git", root, root),
+      /not a BlueStep Git general repo URL.*--host/
+    );
+    assert.deepEqual(resolveHost("https://tenant.example.net", undefined, root, root), {
+      origin: "https://tenant.example.net",
+      fromClone: false,
+    });
+    cloneIn(root, '[remote "origin"]\n\turl = https://config.example.net/git/component/a.git\n');
+    assert.throws(
+      () => resolveHost(undefined, undefined, root, root),
+      /--host/,
+      "a component repo is not a general repo"
+    );
+  });
+});
+
+test("resolveHost refuses an empty or blank --host instead of falling back to the repo or clone", () => {
+  inTemp((root) => {
+    cloneIn(root, CONFIG);
+    for (const blank of ["", "   "]) {
+      assert.throws(() => resolveHost(blank, URL_, root, root), /--host is empty/);
+      assert.throws(() => resolveHost(blank, undefined, root, root), /--host is empty/);
+    }
   });
 });
 
@@ -352,4 +376,20 @@ test("every verb: a refusal or error from core is thrown on, for the top level t
     (e) => e === refusal
   );
   await assert.rejects(runSiteStatus(ops({ error: refusal }).ops, recorder().io, HOST, "1"), (e) => e === refusal);
+});
+
+test("every human-readable line drops terminal control characters from server-supplied text", () => {
+  const evil = status({
+    ref: "main\u001b[2J",
+    source: "forge:x\u0007",
+    siteId: "12\u001b[0m34",
+    deployedCommit: "ab\u009bcd",
+    error: "e\u001b[1m",
+  });
+  const lines = deployReportLines(evil);
+  for (const line of [...lines.info, ...lines.notices]) {
+    assert.doesNotMatch(line, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/);
+  }
+  assert.match(lines.info[0], /main\[2J/);
+  assert.doesNotMatch(siteCommand("status", "12\u001b[0m34", HOST, "posix"), /\u001b/);
 });

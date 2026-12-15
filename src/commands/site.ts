@@ -88,8 +88,9 @@ export function originOf(value: string): string | null {
 }
 
 /**
- * Work out which tenant a command talks to: `--host` when given, else the origin of the repo URL (typed or the
- * clone's `origin`), else an error naming each way to supply it.
+ * Work out which tenant a command talks to: `--host` when given (an empty one is refused, not skipped), else the
+ * origin of a BlueStep Git general repo URL (typed or the clone's `origin`), else an error naming each way to supply
+ * it. Any other repo URL is refused rather than trusted as a tenant.
  * @param host The `--host` value, if any
  * @param repoUrl The positional repo URL, if any
  * @param cwd The directory to look for a clone from
@@ -103,27 +104,43 @@ export function resolveHost(
   cwd: string = process.cwd(),
   stopAt?: string
 ): SiteHost {
-  if (host) {
+  if (host !== undefined) {
+    if (host.trim() === "") {
+      throw new Error("--host is empty. Pass the tenant's https address, for example --host https://<host>");
+    }
     const origin = originOf(host);
     if (origin === null) {
       throw new Error("--host must be the tenant's https address, for example https://<host>");
     }
     return { origin, fromClone: false };
   }
+  // A tenant is inferred only from a BlueStep Git general repo URL: any other origin (a GitHub clone, say) would
+  // be sent the stored token.
+  const notGeneral =
+    "That is not a BlueStep Git general repo URL (https://<host>/git/general/<name>.git), so it does not name a tenant. " +
+    "Pass --host https://<host>.";
   if (repoUrl) {
-    const origin = originOf(repoUrl);
-    if (origin === null) {
-      throw new Error("The repo URL must be an https URL: https://<host>/git/general/<name>.git");
+    try {
+      return { origin: GitSiteService.parseRepoUrl(repoUrl).origin, fromClone: false };
+    } catch (e) {
+      if (e instanceof Err.GitSiteUrlError) {
+        throw new Error(notGeneral);
+      }
+      throw e;
     }
-    return { origin, fromClone: false };
   }
   const clone = originUrlFromClone(cwd, stopAt);
-  const origin = clone === null ? null : originOf(clone);
-  if (origin !== null) {
-    return { origin, fromClone: true };
+  if (clone !== null) {
+    try {
+      return { origin: GitSiteService.parseRepoUrl(clone).origin, fromClone: true };
+    } catch (e) {
+      if (!(e instanceof Err.GitSiteUrlError)) {
+        throw e;
+      }
+    }
   }
   throw new Error(
-    "No tenant to talk to. Pass --host https://<host>, or run this inside a clone of a BlueStep Git repository."
+    "No tenant to talk to. Pass --host https://<host>, or run this inside a clone of a BlueStep Git general repo."
   );
 }
 
@@ -165,7 +182,7 @@ export function resolveGeneralRepoUrl(
  */
 export function siteCommand(verb: "deploy" | "status", siteId: string, host: SiteHost, dialect: ShellDialect): string {
   const args = ["--site", siteId, ...(host.fromClone ? [] : ["--host", host.origin])];
-  return ["b6p", "site", verb, ...args.map((a) => shellQuote(a, dialect))].join(" ");
+  return printable(["b6p", "site", verb, ...args.map((a) => shellQuote(a, dialect))].join(" "));
 }
 
 /**
@@ -174,9 +191,9 @@ export function siteCommand(verb: "deploy" | "status", siteId: string, host: Sit
  * @lastreviewed null
  */
 export function deployReportLines(status: SiteDeployStatus): { info: string[]; notices: string[] } {
-  const info = [`Site ${status.siteId} (${status.source}@${status.ref}): ${status.state}`];
+  const info = [printable(`Site ${status.siteId} (${status.source}@${status.ref}): ${status.state}`)];
   if (status.deployedCommit) {
-    info.push(`Serving commit ${status.deployedCommit.slice(0, 12)}`);
+    info.push(printable(`Serving commit ${status.deployedCommit.slice(0, 12)}`));
   }
   const notices = status.error ? [printable(`  Error: ${status.error}`)] : [];
   return { info, notices };
@@ -283,7 +300,7 @@ export async function runDeployFromRepo(
   const queued = await ops.deployFromRepo(repo.origin, repo.repoName);
   if (queued.length === 0) {
     io.emitJson([]);
-    io.fail(`No GitSite you may edit deploys from ${repo.repoName}.`);
+    io.fail(printable(`No GitSite you may edit deploys from ${repo.repoName}.`));
     return;
   }
   const finished = opts.wait ? await ops.wait(repo.origin, queued) : queued;
