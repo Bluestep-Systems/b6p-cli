@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **`b6p auth mcp-headers --help` no longer prints your token.** Since 1.7.0, a help or version flag anywhere on an
+  `auth mcp-headers` line (`b6p auth mcp-headers --help`, `b6p --help auth mcp-headers`) printed the stored token,
+  because the helper ran in place of the help. Its only guard was a terminal on stdout, and an agent's shell is not a
+  terminal, so asking an agent to check the command's help put the token into the chat. A help or version flag now
+  prints a fixed usage note and never opens the token store, and any other argument but `--url <url>` after
+  `mcp-headers`, b6p's root flags (`--json`, `--verbose`, `--quiet`, `--yes`) included, is refused with exit `1`. If you ran `auth mcp-headers` with a flag through an agent or into a log, revoke that token
+  (`b6p auth logout --revoke`, then `b6p auth login`) (ClickUp 1k5g91bvrz3).
+
 ## [1.12.0] — 2026-12-15
 
 Needs b6p-core 1.13.0 and a web release with the GitSite deploy operations (`deployGitSite`) (ClickUp 1k5g91bvg54).

@@ -172,7 +172,8 @@ and for Codex, in `config.toml`: `http_headers_helper = "b6p auth mcp-headers"` 
 `bearer_token_env_var` (Codex prefers that variable to the helper). The client runs it again on reconnect and after
 a `401`, so `b6p auth token rotate` or `b6p auth set` takes effect without a restart.
 
-It is not for typing. It refuses a terminal (prints nothing and exits `1`), gives the token only for b6p's gateway
+It is not for typing. `--help` (or `-h`, `--version`) prints a short usage note and never the token; any other argument but
+`--url <url>` after `mcp-headers` is refused, b6p's root flags included. It refuses a terminal (prints nothing and exits `1`), gives the token only for b6p's gateway
 (when the client names the server, in `CLAUDE_CODE_MCP_SERVER_URL` or `--url <url>`, it must be on `gatewayUrl`'s
 origin), never asks for anything, sends nothing anywhere, and on any failure prints one line on stderr and exits
 `1`. Claude Code shows none of that line, so when the MCP does not connect, run `b6p auth status --check`: it asks
