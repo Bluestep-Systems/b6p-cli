@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Needs b6p-core with `GitSiteService` and a web release with the GitSite deploy operations (ClickUp 1k5g91bvg54).
+Needs b6p-core 1.13.0 and a web release with the GitSite deploy operations (`deployGitSite`) (ClickUp 1k5g91bvg54).
 
 ### Added
 
