@@ -12,8 +12,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { Err, FakeGateway, SharedFilePersistence } from "@bluestep-systems/b6p-core";
 import {
+  MCP_HEADERS_HELP,
   MCP_HEADERS_LINES,
+  mcpHeadersArgsVerdict,
   mcpHeadersHelperArgs,
+  mcpHeadersSplitArgs,
   mcpHeadersFailureLine,
   mcpHeadersUrlArg,
   runMcpHeadersHelper,
@@ -76,6 +79,59 @@ test("mcpHeadersHelperArgs: the first two words are auth mcp-headers, whatever f
   assert.equal(mcpHeadersHelperArgs(["node", "b6p", "kb", "read", "auth", "mcp-headers"]), null);
   assert.equal(mcpHeadersHelperArgs(["node", "b6p", "auth", "status"]), null);
   assert.equal(mcpHeadersHelperArgs(["node", "b6p", "--json"]), null);
+});
+
+test("mcpHeadersSplitArgs: root flags before or between the command words lead; the helper's own trail", () => {
+  assert.deepEqual(mcpHeadersSplitArgs(["node", "b6p", "auth", "mcp-headers"]), { leading: [], trailing: [] });
+  assert.deepEqual(mcpHeadersSplitArgs(["node", "b6p", "--help", "auth", "--json", "mcp-headers", "-x"]), {
+    leading: ["--help", "--json"],
+    trailing: ["-x"],
+  });
+  assert.deepEqual(mcpHeadersSplitArgs(["node", "b6p", "auth", "--url=https://w/mcp", "mcp-headers"]), {
+    leading: ["--url=https://w/mcp"],
+    trailing: [],
+  });
+  assert.equal(mcpHeadersSplitArgs(["node", "b6p", "auth", "status"]), null);
+});
+
+test("mcpHeadersArgsVerdict: help anywhere is help; only --url after mcp-headers is taken, nothing before it", () => {
+  assert.equal(mcpHeadersArgsVerdict([], []), "ok");
+  assert.equal(mcpHeadersArgsVerdict([], ["--url", "https://g/mcp"]), "ok");
+  assert.equal(mcpHeadersArgsVerdict([], ["--url=https://g/mcp"]), "ok");
+  assert.equal(mcpHeadersArgsVerdict([], ["--url"]), "ok", "a valueless --url is mcpHeadersUrlArg's to refuse");
+  for (const flag of ["-h", "--help", "-V", "--version"]) {
+    assert.equal(mcpHeadersArgsVerdict([flag], []), "help", flag);
+    assert.equal(mcpHeadersArgsVerdict([], ["--url", "https://g/mcp", flag]), "help", flag);
+  }
+  assert.equal(mcpHeadersArgsVerdict([], ["--url", "--help"]), "help", "help wins even where a value is expected");
+  for (const extra of ["--json", "--verbose", "--quiet", "--yes", "--debug", "-x", "help", "--json=1"]) {
+    assert.equal(mcpHeadersArgsVerdict([], [extra]), "unexpected", `after: ${extra}`);
+  }
+  for (const lead of [["--json"], ["--url=https://wrong/mcp"], ["--url", "--debug"]]) {
+    assert.equal(mcpHeadersArgsVerdict(lead, []), "unexpected", `before: ${lead.join(" ")}`);
+  }
+});
+
+test("help prints the fixed help and exits 0 without asking for the token, on a terminal or not", async () => {
+  for (const tty of [false, true]) {
+    const calls: { url?: string }[] = [];
+    const f = fakeProcess({ tty, argv: ["node", "cli.js", "auth", "mcp-headers", "--help"] });
+    await runMcpHeadersHelper(source(calls), undefined, f.proc);
+    assert.deepEqual(f.out, [MCP_HEADERS_HELP]);
+    assert.deepEqual(f.err, []);
+    assert.deepEqual(f.exits, [0]);
+    assert.deepEqual(calls, [], "the token store is never read");
+  }
+});
+
+test("an argument the helper does not take is refused before the token is asked for", async () => {
+  const calls: { url?: string }[] = [];
+  const f = fakeProcess({ argv: ["node", "cli.js", "auth", "mcp-headers", "--debug"] });
+  await runMcpHeadersHelper(source(calls), undefined, f.proc);
+  assert.deepEqual(f.out, []);
+  assert.deepEqual(f.err, [MCP_HEADERS_LINES.unexpected]);
+  assert.deepEqual(f.exits, [1]);
+  assert.deepEqual(calls, []);
 });
 
 test("mcpHeadersUrlArg reads --url and --url=, ignores everything else, and refuses a repeat or a missing value", () => {
@@ -229,9 +285,9 @@ test("e2e: the gateway's /mcp gets the header; any other server gets nothing; no
   const codex = await b6p(["auth", "mcp-headers"]);
   assert.equal(codex.stdout, expected, "no URL (Codex): the gateway is assumed");
 
-  const rootFlags = await b6p(["--json", "--verbose", "auth", "mcp-headers", "--url", `${gateway.url}/mcp`]);
-  assert.equal(rootFlags.code, 0, rootFlags.stderr);
-  assert.equal(rootFlags.stdout, expected, "root flags change nothing: no JSON body, no log line");
+  const withUrl = await b6p(["auth", "mcp-headers", "--url", `${gateway.url}/mcp`]);
+  assert.equal(withUrl.code, 0, withUrl.stderr);
+  assert.equal(withUrl.stdout, expected, "Codex's line: --url on the gateway's origin");
 
   for (const url of ["https://example.com/mcp", `${gateway.url.replace("127.0.0.1", "localhost")}/mcp`, "not a url"]) {
     const r = await b6p(["auth", "mcp-headers"], { CLAUDE_CODE_MCP_SERVER_URL: url });
@@ -296,27 +352,46 @@ test("e2e: a malformed stored credential is the fixed line alone: core's own war
   }
 });
 
-test("e2e: --help and --version anywhere still reach the helper, never Commander's help", async () => {
-  const expected = `{"Authorization":"Bearer ${TOKEN}"}\n`;
+test("e2e: --help and --version anywhere print the helper's fixed help, never the token", async () => {
+  // The 1.12.0 leak: these lines printed the stored token to whoever asked for help (CU-1k5g91bvrz3).
   for (const args of [
     ["--help", "auth", "mcp-headers"],
     ["auth", "mcp-headers", "--help"],
+    ["auth", "mcp-headers", "-h"],
     ["--version", "auth", "--json", "mcp-headers"],
+    ["auth", "mcp-headers", "--url", `${gateway.url}/mcp`, "--help"],
   ]) {
-    const r = await b6p(args);
+    const r = await b6p(args, { CLAUDE_CODE_MCP_SERVER_URL: `${gateway.url}/mcp` });
     assert.equal(r.code, 0, `${args.join(" ")}: ${r.stderr}`);
-    assert.equal(r.stdout, expected, args.join(" "));
+    assert.equal(r.stdout, MCP_HEADERS_HELP, args.join(" "));
+    assert.doesNotMatch(r.stdout + r.stderr, new RegExp(TOKEN), args.join(" "));
   }
 });
 
-test("e2e: a closed stdout exits 1 with the fixed line, root flags first or not", async (t) => {
+test("e2e: an argument the helper does not take, root flags and a misplaced --url included, prints nothing", async () => {
+  for (const args of [
+    ["auth", "mcp-headers", "--debug"],
+    ["auth", "mcp-headers", "extra"],
+    ["auth", "mcp-headers", "--json"],
+    ["--json", "--verbose", "auth", "mcp-headers", "--url", `${gateway.url}/mcp`],
+    ["auth", "--url=https://wrong.example/mcp", "mcp-headers"],
+    ["--url", "--debug", "auth", "mcp-headers"],
+  ]) {
+    const r = await b6p(args);
+    assert.equal(r.code, 1, args.join(" "));
+    assert.equal(r.stdout, "", args.join(" "));
+    assert.equal(r.stderr, MCP_HEADERS_LINES.unexpected, args.join(" "));
+  }
+});
+
+test("e2e: a closed stdout exits 1 with the fixed line, with --url or without", async (t) => {
   if (process.platform === "win32") {
     t.skip("EPIPE on a closed pipe is POSIX behaviour");
     return;
   }
   for (const args of [
     ["auth", "mcp-headers"],
-    ["--json", "auth", "mcp-headers"],
+    ["auth", "mcp-headers", "--url", `${gateway.url}/mcp`],
   ]) {
     const r = await new Promise<{ code: number | null; stderr: string }>((resolve, reject) => {
       const child = spawn(process.execPath, [CLI, ...args], {

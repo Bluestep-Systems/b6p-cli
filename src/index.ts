@@ -18,8 +18,8 @@ if (isGitCredentialHelperArgv(process.argv)) {
 } else if (mcpHeadersArgs !== null) {
   // An MCP client (Claude Code's headersHelper, Codex's http_headers_helper) asking for the gateway's
   // Authorization header, root flags before it or not. Run before Commander and before main()'s handlers for the
-  // same reasons: stdout carries the header JSON and nothing else (no help, no version), and every failure, a
-  // closed stdout included, is one fixed stderr line and exit 1.
+  // same reasons: stdout carries the header JSON and nothing else, and every failure, a closed stdout included, is
+  // one fixed stderr line and exit 1. A help or version flag gets the helper's own fixed help, never the token.
   void runMcpHeadersHelper(mcpHeadersWithCore, mcpHeadersArgs);
 } else {
   main();

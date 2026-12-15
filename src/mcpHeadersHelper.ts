@@ -7,8 +7,10 @@ import { withCore } from "./context";
  * are configured with. It is that run when the first two words that are not flags are `auth` and `mcp-headers`,
  * whatever flags stand before or between them (`b6p --json auth mcp-headers`, `b6p --help auth mcp-headers`), so
  * every spelling Commander would route to the command reaches this protected path instead, before Commander and
- * before `main()`'s stdout handler, and nothing else can print or set the exit code. b6p's root flags take no
- * value, so no flag's value can be mistaken for a word. The arguments are the ones after `mcp-headers`.
+ * before `main()`'s stdout handler, and nothing else can print or set the exit code. There, {@link mcpHeadersArgsVerdict}
+ * answers a help or version flag with fixed help and refuses any other argument but `--url` (root flags included), so
+ * neither prints the token. b6p's root flags take no value, so no flag's value can be mistaken for a word. The arguments
+ * are the ones after `mcp-headers`.
  * @param argv `process.argv`
  * @lastreviewed null
  */
@@ -26,9 +28,71 @@ export function mcpHeadersHelperArgs(argv: readonly string[]): string[] | null {
 }
 
 /**
+ * The arguments of an `auth mcp-headers` run on either side of its command words: `leading`, everything before or
+ * between `auth` and `mcp-headers` (root flags), and `trailing`, everything after `mcp-headers` (the helper's own,
+ * {@link mcpHeadersHelperArgs}); `null` when the run is not one.
+ * @param argv `process.argv`
+ * @lastreviewed null
+ */
+export function mcpHeadersSplitArgs(argv: readonly string[]): { leading: string[]; trailing: string[] } | null {
+  const trailing = mcpHeadersHelperArgs(argv);
+  if (trailing === null) {
+    return null;
+  }
+  const leading = argv.slice(2, argv.length - trailing.length).filter((arg) => arg !== "auth" && arg !== "mcp-headers");
+  return { leading, trailing };
+}
+
+/** A person asking what the command is: answered with {@link MCP_HEADERS_HELP}, never the token. @lastreviewed null */
+const HELP_FLAGS: ReadonlySet<string> = new Set(["-h", "--help", "-V", "--version"]);
+
+/**
+ * Whether the helper may go on to the token. `"help"` when any argument, on either side, asks for help or the version
+ * (a person or an agent reading about the command must never be handed the token). `"unexpected"` when anything stands
+ * before or between the command words (root flags included), or anything after them is not `--url <u>` or
+ * `--url=<u>`: the documented helper lines pass nothing else, so the helper fails closed. Else `"ok"`. A repeated or
+ * valueless `--url` is `"ok"` here and refused by {@link mcpHeadersUrlArg}, which reads the same `trailing` list.
+ * @param leading the arguments before or between `auth` and `mcp-headers`
+ * @param trailing the arguments after `mcp-headers`
+ * @lastreviewed null
+ */
+export function mcpHeadersArgsVerdict(
+  leading: readonly string[],
+  trailing: readonly string[]
+): "ok" | "help" | "unexpected" {
+  if ([...leading, ...trailing].some((arg) => HELP_FLAGS.has(arg))) {
+    return "help";
+  }
+  if (leading.length > 0) {
+    return "unexpected";
+  }
+  for (let i = 0; i < trailing.length; i++) {
+    const arg = trailing[i];
+    if (arg === "--url") {
+      i++;
+    } else if (!arg.startsWith("--url=")) {
+      return "unexpected";
+    }
+  }
+  return "ok";
+}
+
+/**
+ * What `--help` (or `--version`) prints for `auth mcp-headers`, on stdout, with exit `0`. Fixed text: the token store
+ * is never opened for it.
+ * @lastreviewed null
+ */
+export const MCP_HEADERS_HELP =
+  "Usage: b6p auth mcp-headers [--url <mcp-url>]\n" +
+  "\n" +
+  "Prints the gateway MCP's Authorization header for an MCP client's header helper (Claude Code's headersHelper,\n" +
+  "Codex's http_headers_helper). It is not for people or agents to run: its output is your token.\n" +
+  "To check the connection, run `b6p auth status --check`.\n";
+
+/**
  * The `--url` the helper was given (`--url <u>` or `--url=<u>`), `null` for none, or `"invalid"` when it was
- * given twice or without a value. Every other argument (`--json`, `--verbose`, `--debug`, anything) is ignored:
- * the helper's output is fixed.
+ * given twice or without a value. Every other argument is ignored here; {@link mcpHeadersArgsVerdict} has already
+ * answered help and refused anything the helper does not take, from the same list.
  * @param args the arguments after `auth mcp-headers`
  * @lastreviewed null
  */
@@ -65,6 +129,8 @@ export function mcpHeadersUrlArg(args: readonly string[]): string | null | "inva
 export const MCP_HEADERS_LINES = {
   tty: "b6p auth mcp-headers is for an MCP client (Claude Code's headersHelper, Codex's http_headers_helper); nothing was printed to a terminal.\n",
   badArgs: "b6p auth mcp-headers: --url was given twice or without a value; nothing was printed.\n",
+  unexpected:
+    "b6p auth mcp-headers: it takes only --url <mcp-url>; nothing was printed. See b6p auth mcp-headers --help.\n",
   twoUrls: "b6p auth mcp-headers: --url and CLAUDE_CODE_MCP_SERVER_URL name different servers; nothing was printed.\n",
   offOrigin:
     "b6p auth mcp-headers: the MCP server is not b6p's gateway (or its URL is not a URL); b6p's token is given only for the gateway.\n",
@@ -134,7 +200,11 @@ export function mcpHeadersFailureLine(err: unknown): string {
  * Claude Code's `headersHelper` and Codex's `http_headers_helper` read, and exit `0`. The header is core's
  * (`core.gateway.mcpHeaders`: the stored token, offline, the URL held to the gateway's origin).
  *
+ * A help or version flag anywhere on the line prints {@link MCP_HEADERS_HELP} and exits `0`, before anything else:
+ * the token store is never opened.
+ *
  * Refused, with one fixed line on stderr, exit `1` and nothing on stdout:
+ * - any argument but `--url <u>` after `mcp-headers`, root flags included (before the token store is opened);
  * - stdout is a terminal (checked first, before the token store is opened), so a person or an agent's shell
  *   cannot put the token on a screen by running it;
  * - the server URL (`CLAUDE_CODE_MCP_SERVER_URL`, which Claude Code sets, or `--url`) is not on the gateway's
@@ -176,11 +246,28 @@ export async function runMcpHeadersHelper(
   proc.on("unhandledRejection", () => {});
   proc.on("uncaughtException", () => finish(MCP_HEADERS_LINES.failed, 1));
 
+  const split = mcpHeadersSplitArgs(proc.argv);
+  const trailing = args ?? split?.trailing ?? [];
+  const verdict = mcpHeadersArgsVerdict(split?.leading ?? [], trailing);
+  if (verdict === "help") {
+    try {
+      await write(proc.stdout, MCP_HEADERS_HELP);
+    } catch {
+      finish(MCP_HEADERS_LINES.stdoutFailed, 1);
+      return;
+    }
+    finish(null, 0);
+    return;
+  }
+  if (verdict === "unexpected") {
+    finish(MCP_HEADERS_LINES.unexpected, 1);
+    return;
+  }
   if (proc.stdout.isTTY === true) {
     finish(MCP_HEADERS_LINES.tty, 1);
     return;
   }
-  const flag = mcpHeadersUrlArg(args ?? mcpHeadersHelperArgs(proc.argv) ?? []);
+  const flag = mcpHeadersUrlArg(trailing);
   if (flag === "invalid") {
     finish(MCP_HEADERS_LINES.badArgs, 1);
     return;
