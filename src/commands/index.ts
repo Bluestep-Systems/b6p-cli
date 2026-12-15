@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import { registerScriptCommands } from "./script";
 import { registerComponentCommands } from "./component";
+import { registerSiteCommands } from "./site";
 import { registerAuthCommands } from "./auth";
 import { registerKbCommands } from "./kb";
 import { registerMarketplaceCommands } from "./marketplace";
@@ -25,6 +26,7 @@ import { registerDiagnosticCommands } from "./diagnostics";
 export function registerCommands(program: Command): void {
   registerScriptCommands(program);
   registerComponentCommands(program);
+  registerSiteCommands(program);
   registerAuthCommands(program);
   registerKbCommands(program);
   registerMarketplaceCommands(program);
