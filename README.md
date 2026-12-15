@@ -272,6 +272,47 @@ About the URL read from a clone:
   stored token, and never prints them.
 - `b6p` signs in to the host the URL names. In a clone you did not make yourself, look at its `origin` first.
 
+### `b6p site` — GitSites
+
+| Command | Purpose |
+|---|---|
+| `b6p site deploy [repo-url] [--no-wait]` | Deploy every GitSite fed by a BlueStep Git general repo, and wait for the result. `--no-wait` returns once the deploys are queued |
+| `b6p site deploy --site <id> [--host <origin>] [--no-wait]` | Deploy one GitSite, named by its topId |
+| `b6p site status --site <id> [--host <origin>]` | Show one GitSite's deploy status |
+
+`repo-url` is the general repo's git URL, `https://<host>/git/general/<name>.git`. Inside a clone of that repo you
+can leave it out: it is read from the clone's `origin`, as `b6p component` reads it. So a pipeline that has just
+pushed runs:
+
+```
+git push origin master && b6p site deploy
+```
+
+It deploys the GitSites of that organization whose source is the repository (`forge:<name>`) and that you may edit;
+the others are left out. With `--site`, the tenant comes from `--host` (an origin such as `https://<host>`), else from
+the repo URL or the clone's `origin`.
+
+The platform does the deploy and every check; `b6p` asks and reports. A deploy pulls the site's configured ref and
+serves that commit once it checks out; until then, and after a failure, the previously deployed commit is still
+served. `deploy` waits up to 10 minutes in all for the sites to reach `DEPLOYED` or `FAILED`, and keeps waiting
+through a short network or gateway failure. When the wait runs out the deploy is not cancelled; the command prints the
+`status` command that reads it later. A deploy is sent once and never repeated.
+
+| Outcome | Exit |
+|---|---|
+| `deploy`: every site `DEPLOYED`, or queued with `--no-wait` | `0` |
+| `deploy`: a site `FAILED`, or the wait ran out | `1` |
+| `deploy` by repo: no GitSite you may edit deploys from that repository (a pipeline that expected a deploy must not go green) | `1` |
+| `status`: any answer, also `NOT_DEPLOYED` and `FAILED` (read the `state`) | `0` |
+| Any error: unknown site, not a GitSite, not permitted, not a general repo URL, no sign-in, network | `1` |
+
+With `--json`, stdout is one document: the site's deploy status (`siteId`, `state`, `source`, `ref`,
+`deployedCommit`, `error`) for `--site` and `status`, an array of them for a deploy by repo (`[]` when none),
+or `{ error, errors }` on a failure. Everything for people goes to stderr.
+
+You need a token the tenant accepts (`b6p auth login`); the platform decides who may deploy a site, and says so when
+it refuses.
+
 ### `b6p auth` — credentials
 
 | Command | Purpose |

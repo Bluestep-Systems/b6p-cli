@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs b6p-core with `GitSiteService` and a web release with the GitSite deploy operations (ClickUp 1k5g91bvg54).
+
+### Added
+
+- **`b6p site deploy [repo-url] [--no-wait]`** deploys every GitSite fed by a BlueStep Git general repository
+  (`https://<host>/git/general/<name>.git`, read from the clone's `origin` when left out) and waits for each to be
+  `DEPLOYED` or `FAILED`. **`--site <id> [--host <origin>]`** deploys one GitSite. Exits 1 on `FAILED`, a wait that ran
+  out, a refusal, or when no GitSite you may edit deploys from the repository, so a pipeline that expected a deploy
+  does not go green. `--json` gives one document on stdout.
+- **`b6p site status --site <id> [--host <origin>]`** shows one GitSite's deploy status.
+
 ## [1.11.0] — 2026-12-14
 
 Needs b6p-core 1.12.0 (the rollout calls, ClickUp 1k5g91bvcce) and a gateway with the package rollout routes.
