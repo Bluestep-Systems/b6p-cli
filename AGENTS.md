@@ -11,7 +11,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
 ## Hard constraints
 
 - **The command tree is noun-first: `b6p <subsystem> <verb>`.** The top level is a namespace of platform
-  subsystems (`script`, `component`, `auth`, `kb`, `marketplace`, `sessions`, `config`), each owning its verbs. **Never add a top-level
+  subsystems (`script`, `component`, `site`, `auth`, `kb`, `marketplace`, `secret`, `sessions`, `config`), each owning its verbs. **Never add a top-level
   verb for platform work** (`b6p push` re-creates the collision the noun-first tree removed); `report`
   and `check-updates` are the two grandfathered exceptions, since they act on this installation. Add a
   command by writing `src/commands/<noun>.ts` exporting `register<Noun>Commands(program)` and adding one
@@ -177,6 +177,23 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   came from (`readSourceLine`). Routes, page rules, the clone checks and "a 404 is final" are core's
   (`core.gateway.kb.readPage`); the CLI only picks the default clone (`~/.bluestep/<name>` when it exists) and words
   `GatewayKbPageError` in [src/gatewayErrors.ts](src/gatewayErrors.ts).
+- **`b6p secret` ([src/commands/secret.ts](src/commands/secret.ts)) only words what core's `core.secrets` answers**, and
+  never lets a value out except where asked. Rules that are easy to break:
+  - A value enters only through stdin or `CliPrompt`'s masked `inputBox` (`set`), and leaves only through `get`'s
+    stdout (a field under `--json`) and `run`'s child environment. Never in argv, a log line, an error, a `--json`
+    error body or stderr. `set` captures any extra operand, a hidden `--value` and unknown options
+    (`allowUnknownOption`) so it can refuse them **without quoting them**: commander's own excess-argument and
+    unknown-option errors echo what was typed.
+  - The tenant is `--host`, else the `secretsHost` setting; core checks the origin before the token is sent. Every verb
+    runs through `runSecrets`, which words `Err.Secrets*` in [src/secretErrors.ts](src/secretErrors.ts) (the "how"
+    lives only there; a new core secrets error needs a branch and a test) and renews the sign-in first
+    (`withCoreRenewing`). Names reach output only through `redactTokenShapes`.
+  - `run` ([src/secretRun.ts](src/secretRun.ts)): the command is what follows the raw `--` (`splitRunArgs`, since
+    commander drops it); every name is checked as an environment variable name, and for clashes, before any value is
+    read (no renaming); no shell; stdio through `SecretMasker` (exact bytes, across chunks, longest value wins, a
+    possible prefix held back); exit code `exitCodeOf` the child's; signals forwarded. It prevents accidents, not
+    intent: say so wherever it is described.
+  - `rm` goes through `confirmByTyping` with `--confirm-delete` (`--yes` alone never deletes).
 - **A deploy config with an unknown key is refused by name** before anything is pushed
   (`deployConfigKeyProblem` in [src/deployRun.ts](src/deployRun.ts)), at the top level and in each
   target. Adding a config key means adding it to `DEPLOY_CONFIG_KEYS` / `DEPLOY_TARGET_KEYS`.

@@ -446,6 +446,51 @@ not answer, or `null`) and `source` (for `not-found`: `gateway` or `clone`).
 
 A plain working clone, unrelated to any script. There is no push of its own: push with plain `git`. A push to a marketplace repository returns at once (`accepted, pending: testing N organizations`); the gateway then tests it in every organization that runs the package, moves the repository, and applies it to each organization as the pusher. `push-status` shows how that went, and `git push` followed by `b6p marketplace push-status <name> --wait` gives a script a pass or fail.
 
+### `b6p secret` — tenant secrets
+
+A tenant's secrets live in **projects** (every tenant has `default`), each with separate `read`, `write` and
+`admin` grants for users, groups and scripts: `write` does not give `read`, and only `admin` (or a super user)
+changes grants. A secret is named `[<project>/]<name>`; a bare name is in `default`. Every verb talks to one tenant:
+`--host https://<tenant host>`, or a default set once with `b6p config set secretsHost https://<tenant host>`.
+The tenant must have secrets switched on (a BlueStep true super user does that).
+
+| Command | Purpose |
+|---|---|
+| `b6p secret project list` | The projects you hold a grant on, with your access on each |
+| `b6p secret project create <name> [--description <text>]` | Create a project (organization administrators and super users); you get `admin` on it |
+| `b6p secret project rm <name>` | Remove a project (`admin`); refused while it holds secrets |
+| `b6p secret list [--project <p>]` | A project's secrets (default: `default`): whether each has a value, whether scripts may read it, its allowed hosts, its last change. Never values |
+| `b6p secret set [<project>/]<name> [--readable\|--no-readable] [--allowed-host <h>]... [--any-host] [--keep-value] [--keep-newline]` | Create or change a secret (`write`). **The value is read from stdin** (`b6p secret set API_KEY < key.txt`), or typed at a hidden prompt in a terminal, never from an argument: a value on the command line is refused unquoted. One trailing line ending is removed unless `--keep-newline`. `--readable` lets granted scripts read the value with `B.secret.get` (off by default: scripts hold a reference). `--allowed-host` limits where a reference may be sent (repeat it; replaces the list), `--any-host` clears it. `--keep-value` changes only those settings |
+| `b6p secret get [<project>/]<name>` | Print the value to stdout (`read`; audited as a CLI read). Piped, it is printed exactly, without a newline; under `--json` it is the `value` field. In a terminal a note on stderr points at `run` |
+| `b6p secret rm [<project>/]<name> [--confirm-delete]` | Delete a secret and its value for good (`write`; there is no history). Asks you to type the name; `--confirm-delete` skips that, `--yes` alone never deletes |
+| `b6p secret grant <project>` | List the project's grants (`admin`) |
+| `b6p secret grant <project> --user\|--group\|--script <id> --read\|--write\|--admin...` | Grant one or more levels (`admin`). A script's draft and published versions share one grant, and everyone who can edit the script, and every library it imports, gets its access too |
+| `b6p secret grant <project> --user\|--group\|--script <id> --revoke` | Remove every level that user, group or script holds on the project |
+| `b6p secret run <name>... -- <command> [args...]` | Run a command with the named secrets as its environment variables (each under the secret's own name), masking their values in its output |
+| `b6p secret run --project <p> -- <command> [args...]` | The same with every secret in the project that has a value |
+
+**`run` is what an agent or a script should use**: the value reaches the command's environment without passing
+through stdout, shell history or a model's context. Its stdout and stderr pass through b6p, which replaces every
+value (and each line of a multi-line value) with `***`, a value split across writes included; its stdin is its own.
+The exit code is the command's (`128 +` the signal number when a signal ended it), and Ctrl-C and SIGTERM are passed
+on. A secret name that is not an environment variable name (letters, digits and `_`, not starting with a digit) is
+refused, not renamed, and two secrets with one name are refused, before any value is read. No shell runs the command:
+use `sh -c '…'` for pipes or variables (on Windows, run `npm` and other `.cmd` programs through `cmd /c`).
+
+**Masking prevents accidents, not intent.** A command that prints a value in another form (encoded, reversed,
+split across lines, written to a file) still shows it, and `run X -- env` prints the masked form only because the
+value appears whole.
+
+Tenant secrets need the token scopes `secrets:read` (reads, `get`, `run`) and `secrets:write` (`set`, `rm`, projects
+and grants). The tenant checks them on every request, whatever else the token holds, and a token gets them only when
+asked for: `b6p auth login` does not ask for them yet, and `b6p auth token create` cannot add a scope the stored
+token lacks. Create a token with them (keeping the scopes you already use, such as `mcp` and `kb:read`: b6p stores
+one token for everything) on the token page of My Account in the web app, and store it with `b6p auth set`.
+
+Under `--json`, `project list` is `{ projects }`, `list` `{ project, secrets }`, `grant <project>`
+`{ project, grants }`, and a failure's body carries the tenant's `code` (`SCOPE_MISSING`, `FORBIDDEN`, `NOT_SET`, …)
+and, for a missing scope, `scope`.
+
 ### Gateway token scopes
 
 `kb` and `marketplace` talk to the BlueStep gateway (`gatewayUrl`, default `https://gateway.bluestep.net`;
@@ -461,6 +506,7 @@ change it with `b6p config set gatewayUrl <url>`) using the same stored token. `
 | `registry:read` | `marketplace list`, `marketplace get`, `marketplace pull` |
 | `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (true-super users; `purge` also needs the history-manager grant) |
 | `tokens:self` | `auth token …` |
+| `secrets:read` / `secrets:write` | `secret …`, at a tenant (see [`b6p secret`](#b6p-secret--tenant-secrets)); not given by `b6p auth login` |
 | `kb:rewrite` | rewriting a knowledge base's history (not a `b6p` command); mintable and rotatable here only if the token b6p uses holds it |
 
 ### Everything else

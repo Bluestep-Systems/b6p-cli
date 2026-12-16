@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs b6p-core with `core.secrets` (unreleased).
+
+### Added
+
+- **`b6p secret`: tenant secrets.** `project list | create | rm`, `list`, `set`, `get`, `rm`, `grant` and `run` over a
+  tenant's secret store (`--host`, or the `secretsHost` setting). The stored token is sent as the bearer on every
+  request and needs the new `secrets:read` / `secrets:write` scopes, which `b6p auth login` does not ask for yet: a
+  missing scope says how to get a token with them. `set` reads the value only from stdin or a hidden prompt and
+  refuses one given as an argument without quoting it; `get` prints it to stdout; `rm` asks you to type the name
+  (`--confirm-delete` skips that, `--yes` alone never deletes).
+- **`b6p secret run <name>... -- <command>`** (or `--project <p>`) runs a command with secrets as its environment
+  variables only, masks their values (whole, split across writes, and line by line for multi-line values) with `***`
+  in its stdout and stderr, forwards Ctrl-C and SIGTERM, and exits with its exit code. Masking prevents accidents,
+  not intent.
+
 ## [1.16.0] — 2026-12-18
 
 ### Changed

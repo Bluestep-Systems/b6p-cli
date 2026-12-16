@@ -596,7 +596,7 @@ function describeRepo(repo: GatewayMarketplaceRepo): string {
  * Returns whether to go on; says why not through `ctx.fail`, with nothing sent to the gateway.
  * @lastreviewed null
  */
-async function confirmByTyping(
+export async function confirmByTyping(
   ctx: CliContext,
   opts: {
     warning: string;
