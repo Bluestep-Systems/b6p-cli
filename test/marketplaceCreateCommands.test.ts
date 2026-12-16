@@ -161,11 +161,11 @@ test("create: a token without registry:push is told which scope to mint, in kb's
   }
 });
 
-test("create: 403 not-permitted says only fleet super users may create, and --json carries the fields", async () => {
+test("create: 403 not-permitted says only true-super users may create, and --json carries the fields", async () => {
   gateway.failNext({ method: "POST", status: 403, body: { error: "not-permitted", message: "no" } });
   const r = await b6p(["marketplace", "create", "kb"]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Only fleet super users may create marketplace repositories/);
+  assert.match(r.stderr, /Only true-super users may create marketplace repositories/);
 
   gateway.failNext({ method: "POST", status: 403, body: { error: "not-permitted", message: "no" } });
   const j = await b6p(["--json", "marketplace", "create", "kb"]);

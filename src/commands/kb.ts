@@ -54,8 +54,17 @@ export function statusNotes(list: GatewayKnowledgeBase[]): string[] {
 const ACCESS_KINDS: Record<GatewayKnowledgeBaseAccessKind, true> = {
   public: true,
   private: true,
-  "fleet-supers": true,
+  "true-supers": true,
   supers: true,
+};
+
+/**
+ * `--access` spellings b6p still takes for a kind it now names otherwise: `fleet-supers` is `true-supers` from
+ * before the true-super rename. Never listed in a message.
+ * @lastreviewed null
+ */
+const ACCESS_ALIASES: Readonly<Record<string, GatewayKnowledgeBaseAccessKind>> = {
+  "fleet-supers": "true-supers",
 };
 
 /**
@@ -63,10 +72,11 @@ const ACCESS_KINDS: Record<GatewayKnowledgeBaseAccessKind, true> = {
  * @lastreviewed null
  */
 const ACCESS_HELP =
-  "public (anyone, signed out, may read it), private (the default), fleet-supers (BlueStep staff, the fleet supers, only) or supers (BlueStep staff and reseller supers). Do not set fleet-supers or supers until the gateway in that environment enforces them; the gateway only accepts them when the knowledge base is created";
+  "public (anyone, signed out, may read it), private (the default), true-supers (BlueStep staff, the true-supers, only; fleet-supers, its old name, is still accepted) or supers (BlueStep staff and reseller supers). Do not set true-supers or supers until the gateway in that environment enforces them; the gateway only accepts them when the knowledge base is created";
 
 /**
- * Parse a `--access` value, which is matched exactly (lower case). `undefined` is "not given".
+ * Parse a `--access` value, which is matched exactly (lower case); `fleet-supers` is taken as `true-supers`.
+ * `undefined` is "not given".
  * @lastreviewed null
  */
 export function parseAccess(
@@ -77,6 +87,9 @@ export function parseAccess(
   }
   if (Object.hasOwn(ACCESS_KINDS, raw)) {
     return { ok: true, access: raw as GatewayKnowledgeBaseAccessKind };
+  }
+  if (Object.hasOwn(ACCESS_ALIASES, raw)) {
+    return { ok: true, access: ACCESS_ALIASES[raw] };
   }
   const kinds = Object.keys(ACCESS_KINDS);
   return {

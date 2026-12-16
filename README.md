@@ -357,8 +357,8 @@ A new token can never outlive the token that creates it: an explicit `--expires`
 | `b6p kb pull <ref> [dir]` | Clone a knowledge base into a folder (default `./<name>`, or `./<tenant>-<name>` for a tenant's), or fast-forward an existing clone |
 | `b6p kb read <ref> [page] [--clone <dir>] [--no-fallback]` | Print one page (default the README) on stdout, untouched: from the gateway for Docs and the internal knowledge bases, else from a clone ([details](#reading-a-page)) |
 | `b6p kb push [dir]` | Push a clone (default: the current folder, or the clone that contains it) to the knowledge base's live branch |
-| `b6p kb create <name> [--title <t>] [--live-branch <b>] [--access public\|private\|fleet-supers\|supers] [--confirm-public]` | Register a global knowledge base (and its repository). Defaults: title = name, branch `main`, private. `fleet-supers` is for BlueStep staff (fleet supers) only; `supers` is for BlueStep staff and reseller supers |
-| `b6p kb set <name> [--title <t>] [--live-branch <b>] [--access public\|private\|fleet-supers\|supers] [--confirm-public]` | Change a global knowledge base's title, live branch or access, in one request; at least one option is required |
+| `b6p kb create <name> [--title <t>] [--live-branch <b>] [--access public\|private\|true-supers\|supers] [--confirm-public]` | Register a global knowledge base (and its repository). Defaults: title = name, branch `main`, private. `true-supers` is for BlueStep staff (true-supers) only (`fleet-supers`, its old name, is still accepted); `supers` is for BlueStep staff and reseller supers |
+| `b6p kb set <name> [--title <t>] [--live-branch <b>] [--access public\|private\|true-supers\|supers] [--confirm-public]` | Change a global knowledge base's title, live branch or access, in one request; at least one option is required |
 
 `<ref>` is `<name>` for a global knowledge base or `U<number>/<name>` for a tenant's; names and the tenant match in any letter case, and the local folder uses the canonical name. Pulls never
 overwrite local changes (the dirty paths are listed) and pushes are fast-forward only: if the knowledge
@@ -369,7 +369,7 @@ the knowledge base). `--access public` lets anyone on the internet read the know
 first, naming the knowledge base (Cancel is the default). `--confirm-public` goes ahead without asking, and says so; the global `--yes`
 alone never makes a knowledge base public (it refuses). A knowledge base that
 is already public is left alone. `--json` prints `{ knowledgeBase, changed }` (`kb set`) or `{ knowledgeBase }`
-(`kb create`). `--access` is matched exactly, in lower case. `fleet-supers` and `supers` narrow access, so they need no confirmation, but the gateway accepts them only when the knowledge base is created and refuses a change to one on an existing knowledge base; b6p shows the gateway's refusal as it is. Do not set them until the gateway in that environment enforces them: an older gateway refuses them (b6p shows its message, then a hint to update the gateway) or may not enforce them. Only global knowledge bases can be created or changed; a tenant's cannot.
+(`kb create`). `--access` is matched exactly, in lower case; `fleet-supers` is taken as `true-supers`. `true-supers` and `supers` narrow access, so they need no confirmation, but the gateway accepts them only when the knowledge base is created and refuses a change to one on an existing knowledge base; b6p shows the gateway's refusal as it is. Do not set them until the gateway in that environment enforces them: an older gateway refuses them (b6p shows its message, then a hint to update the gateway) or may not enforce them. Only global knowledge bases can be created or changed; a tenant's cannot.
 
 #### Reading a page
 
@@ -379,7 +379,7 @@ e.g. `global/fleet: Deployment/README.md from the gateway (commit 1a2b3c4)`. `pa
 `Deployment/` (the folder's README) or `Deployment/Ring rollout.md`; no leading `/`, `..` or backslash.
 
 - **Docs** (`docs`) is read from `/support/docs/<page>.md` with no token at all, as the site is.
-- **Internal knowledge bases** (`fleet-supers` and `supers` access) are read from `/console/docs/<name>/<page>.md`
+- **Internal knowledge bases** (`true-supers` and `supers` access) are read from `/console/docs/<name>/<page>.md`
   with the stored token (`kb:read`).
 - **Any other** knowledge base (another public one, a private or a tenant one): the gateway serves its pages at no
   address yet, so only a clone can be read.
@@ -409,10 +409,10 @@ not answer, or `null`) and `source` (for `not-found`: `gateway` or `clone`).
 | `b6p marketplace archive <name>` / `unarchive <name>` | Make a repository read-only (clone and fetch work; push, edit and rename are refused) or writable again. Super users only |
 | `b6p marketplace rename <name> <new-name>` | Rename; prints the new clone URL. Clones of the old URL keep working through a redirect; point one at the new URL with `git remote set-url origin <url>`. Super users only; refused while archived |
 | `b6p marketplace delete <name>` | Rename the repository to an archived tombstone `_deleted-<id>-<name>`; nothing is destroyed and the name can be created again. Asks you to type the name, or pass `--yes`. Super users only |
-| `b6p marketplace push-status <name> [id] [--wait] [--timeout <seconds>]` | What the gateway did with a push to a marketplace repository (a *rollout*): the newest one, or the one with that id, with each organization's status, code and reason (organizations that need attention first, then those still waiting); the older ones are listed briefly. `--wait` polls (a pause of one second growing to ten) until the rollout is over, printing progress such as `TESTING: tested 12/40, applied 0/40` to stderr, and exits 0 only when every organization applied; a refused, expired, stale or partly applied rollout, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out all exit 1, naming the organizations. `--timeout` is in seconds (default 1800); the rollout goes on without you. Reading a rollout without `--wait` always exits 0. Fleet super users only |
-| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]` | Apply a `BEHIND` rollout's left-behind organizations again, as the user who pushed it; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. Fleet super users only |
+| `b6p marketplace push-status <name> [id] [--wait] [--timeout <seconds>]` | What the gateway did with a push to a marketplace repository (a *rollout*): the newest one, or the one with that id, with each organization's status, code and reason (organizations that need attention first, then those still waiting); the older ones are listed briefly. `--wait` polls (a pause of one second growing to ten) until the rollout is over, printing progress such as `TESTING: tested 12/40, applied 0/40` to stderr, and exits 0 only when every organization applied; a refused, expired, stale or partly applied rollout, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out all exit 1, naming the organizations. `--timeout` is in seconds (default 1800); the rollout goes on without you. Reading a rollout without `--wait` always exits 0. True-super users only |
+| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]` | Apply a `BEHIND` rollout's left-behind organizations again, as the user who pushed it; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. True-super users only |
 | `b6p marketplace tombstones` | List deleted repositories: tombstone, original name, id, archived. Super users only |
-| `b6p marketplace purge <tombstone>` | **Irreversible**: destroys a tombstone, its history and tags with it. Asks you to type the tombstone name, or pass `--confirm-purge` (`--yes` alone never purges). Needs `registry:push`, a fleet super user and the history-manager grant |
+| `b6p marketplace purge <tombstone>` | **Irreversible**: destroys a tombstone, its history and tags with it. Asks you to type the tombstone name, or pass `--confirm-purge` (`--yes` alone never purges). Needs `registry:push`, a true-super user and the history-manager grant |
 
 A plain working clone, unrelated to any script. There is no push of its own: push with plain `git`. A push to a marketplace repository returns at once (`accepted, pending: testing N organizations`); the gateway then tests it in every organization that runs the package, moves the repository, and applies it to each organization as the pusher. `push-status` shows how that went, and `git push` followed by `b6p marketplace push-status <name> --wait` gives a script a pass or fail.
 
@@ -429,7 +429,7 @@ change it with `b6p config set gatewayUrl <url>`) using the same stored token. `
 | `kb:push` | `kb push` |
 | `kb:manage` | `kb create`, and the change in `kb set` (super users) |
 | `registry:read` | `marketplace list`, `marketplace get`, `marketplace pull` |
-| `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (fleet super users; `purge` also needs the history-manager grant) |
+| `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (true-super users; `purge` also needs the history-manager grant) |
 | `tokens:self` | `auth token …` |
 | `kb:rewrite` | rewriting a knowledge base's history (not a `b6p` command); mintable and rotatable here only if the token b6p uses holds it |
 

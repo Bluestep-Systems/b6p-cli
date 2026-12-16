@@ -111,7 +111,7 @@ before(async () => {
       liveBranch: "main",
       canPush: false,
       gitUrl: gateway.gitUrl("knowledge-base", "kb-fleet"),
-      access: { kind: "fleet-supers" },
+      access: { kind: "true-supers" },
     },
     {
       id: "7f1c2b9e-0000-4000-8000-0000000000f2",

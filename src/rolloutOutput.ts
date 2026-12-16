@@ -53,7 +53,7 @@ function stageAdvice(rollout: GatewayRollout): string {
     case "APPLIED":
       return "Applied in every organization that runs the package.";
     case "BEHIND":
-      return `The repository moved, but the organizations listed below stayed on their old version. Apply them again with \`b6p marketplace retry ${rollout.repo} ${rollout.id}\` (fleet super users), or apply the set by hand in each organization.`;
+      return `The repository moved, but the organizations listed below stayed on their old version. Apply them again with \`b6p marketplace retry ${rollout.repo} ${rollout.id}\` (true-super users), or apply the set by hand in each organization.`;
     case "REFUSED":
       return "An organization refused the push, or the pusher lost the authority to push, before the repository moved. The push was discarded and nothing changed. Fix what the reasons below name, then push again.";
     case "STALE_BASE":

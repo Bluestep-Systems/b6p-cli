@@ -117,7 +117,7 @@ after(async () => {
 });
 
 beforeEach(() => {
-  gateway.fleetSuper = true;
+  gateway.trueSuper = true;
   gateway.rollouts = [
     rollout(NEWEST, "BEHIND", [
       consumer("U900001", "APPLIED"),
@@ -174,11 +174,11 @@ test("push-status with a malformed id sends nothing", async () => {
   assert.equal(gateway.requests.filter((q) => q.path.includes("/rollouts")).length, 0);
 });
 
-test("push-status by a caller who is not a fleet super: refused, and says who may", async () => {
-  gateway.fleetSuper = false;
+test("push-status by a caller who is not a true-super: refused, and says who may", async () => {
+  gateway.trueSuper = false;
   const r = await b6p(["marketplace", "push-status", "pkg"]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Only fleet super users may read marketplace rollouts/);
+  assert.match(r.stderr, /Only true-super users may read marketplace rollouts/);
 });
 
 test("push-status with a token lacking registry:push names the scope", async () => {

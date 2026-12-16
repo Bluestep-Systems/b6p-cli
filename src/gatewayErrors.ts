@@ -77,7 +77,7 @@ export type GatewayOperation =
   | "marketplace-retry";
 
 /**
- * The verb a marketplace write is, for "Only fleet super users may ...".
+ * The verb a marketplace write is, for "Only true-super users may ...".
  * @lastreviewed null
  */
 const MARKETPLACE_WRITE_VERB: Partial<Record<GatewayOperation, string>> = {
@@ -120,7 +120,7 @@ function accessHint(access: GatewayKnowledgeBaseAccessKind | undefined): string 
   if (access === undefined) {
     return "If this server predates the access setting, update the gateway.";
   }
-  return `If this server predates \`--access ${access}\`, update the gateway; fleet-supers and supers can also only be set when the knowledge base is created.`;
+  return `If this server predates \`--access ${access}\`, update the gateway; true-supers and supers can also only be set when the knowledge base is created.`;
 }
 
 /**
@@ -278,11 +278,11 @@ export function describeGatewayError(err: unknown, context: GatewayErrorContext 
     return `${what}\nYou can read ${err.ref} but not push to it. Only that knowledge base's managers (or super users) may push to a global one; ask one of them, or use a tenant you are vouched for.`;
   }
   if (err instanceof Err.GatewayNotPermittedError && context.operation === "marketplace-purge") {
-    return `${what}\nA purge needs three things together: the \`registry:push\` scope, a fleet super user, and the history-manager grant. Whichever is missing, nothing was purged. Ask a user who holds the history-manager grant to purge it (or to grant it to you).`;
+    return `${what}\nA purge needs three things together: the \`registry:push\` scope, a true-super user, and the history-manager grant. Whichever is missing, nothing was purged. Ask a user who holds the history-manager grant to purge it (or to grant it to you).`;
   }
   if (err instanceof Err.GatewayNotPermittedError && MARKETPLACE_WRITE_VERB[context.operation as GatewayOperation]) {
     const verb = MARKETPLACE_WRITE_VERB[context.operation as GatewayOperation];
-    return `${what}\nOnly fleet super users may ${verb}, whatever the token's scopes. Ask one to do it (or to make you one).`;
+    return `${what}\nOnly true-super users may ${verb}, whatever the token's scopes. Ask one to do it (or to make you one).`;
   }
   if (err instanceof Err.GatewayNotPermittedError) {
     return `${what}\nYour account is not allowed to do this, whatever the token's scopes. Ask someone who manages the target.`;

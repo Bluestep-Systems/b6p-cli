@@ -479,10 +479,10 @@ test("refreshable: --days takes a whole number from 1 to 365, with or without d,
 test("a refused access leads with the server's own message and adds only a conditional hint", () => {
   const createOnly = "Cannot change an existing knowledge base to fleet-supers";
   const t = describeGatewayError(new Err.GatewayAccessRefusedError(createOnly, "invalid-request"), {
-    access: "fleet-supers",
+    access: "true-supers",
   });
   assert.ok((t ?? "").startsWith(`${createOnly}\n`), "the server's message comes first, unaltered");
-  assert.match(t ?? "", /If this server predates `--access fleet-supers`, update the gateway/);
+  assert.match(t ?? "", /If this server predates `--access true-supers`, update the gateway/);
   assert.ok(!/Nothing was changed/.test(t ?? ""));
   const branch = describeGatewayError(new Err.GatewayAccessRefusedError("Invalid live branch", null), {
     access: "public",
@@ -545,9 +545,9 @@ test("push-status and retry name the rollout command in their not-found and not-
   const denied = describeGatewayError(new Err.GatewayNotPermittedError("m", "not-permitted", null, null, null), {
     operation: "marketplace-retry",
   });
-  assert.match(denied ?? "", /Only fleet super users may retry marketplace rollouts/);
+  assert.match(denied ?? "", /Only true-super users may retry marketplace rollouts/);
   const read = describeGatewayError(new Err.GatewayNotPermittedError("m", "not-permitted", null, null, null), {
     operation: "marketplace-push-status",
   });
-  assert.match(read ?? "", /Only fleet super users may read marketplace rollouts/);
+  assert.match(read ?? "", /Only true-super users may read marketplace rollouts/);
 });

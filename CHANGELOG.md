@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs b6p-core 1.14.0.
+
+### Changed
+
+- **The knowledge-base access kind `fleet-supers` is now `true-supers`**, after the true-super rename (ClickUp
+  1k5g91bvqp2). `b6p kb create` and `b6p kb set` take `--access true-supers`, and still take `--access fleet-supers`
+  as the same kind. b6p sends `true-supers`, which the gateway reads from web-global 26.12.15.03; an older gateway
+  refuses it. A knowledge base whose access the gateway reports as `fleet-supers` prints as `true-supers`.
+- "Fleet super users" are "true-super users" in every message and in `--help`.
+
 ## [1.13.0] — 2026-12-15
 
 ### Security

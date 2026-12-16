@@ -12,10 +12,10 @@ import { describeOthers, describeRollout, fullyApplied, progressLine, waitFailur
 
 /**
  * Mount the global marketplace at `b6p marketplace <verb>`: list repos, show one and pull a plain working
- * clone (all `registry:read`), and manage a repo's lifecycle (`registry:push`, a fleet super): create, edit,
+ * clone (all `registry:read`), and manage a repo's lifecycle (`registry:push`, a true-super): create, edit,
  * archive, unarchive, rename, delete (a tombstone), list tombstones and purge one (which also needs the
  * history-manager grant). There is no push of its own: a created repo is pushed with plain git; what the gateway
- * does with a push is read with `push-status` (a fleet super; `--wait` follows it) and a rollout left behind is
+ * does with a push is read with `push-status` (a true-super; `--wait` follows it) and a rollout left behind is
  * re-driven with `retry`.
  * @lastreviewed null
  */
@@ -80,7 +80,7 @@ export function registerMarketplaceCommands(program: Command): void {
 
   market
     .command("create <name>")
-    .description("Create an empty marketplace repository (needs registry:push and a fleet super user)")
+    .description("Create an empty marketplace repository (needs registry:push and a true-super user)")
     .option("--description <text>", "What the repository is for")
     .option("--website <url>", "Its website (an http or https URL)")
     .option("--topic <topic>", "A topic (repeat the option for several)", collectTopic, [] as string[])
@@ -138,7 +138,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("edit <name>")
     .description(
-      'Change a marketplace repository\'s description, website or topics; only the options given change (needs registry:push and a fleet super user). Pass an empty value (--description "" or --website "") to clear one'
+      'Change a marketplace repository\'s description, website or topics; only the options given change (needs registry:push and a true-super user). Pass an empty value (--description "" or --website "") to clear one'
     )
     .option("--description <text>", 'New description ("" clears it)')
     .option("--website <url>", 'New website, an http or https URL ("" clears it)')
@@ -189,7 +189,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("archive <name>")
     .description(
-      "Archive a marketplace repository: it can still be cloned and fetched, but not pushed to, edited or renamed (needs registry:push and a fleet super user)"
+      "Archive a marketplace repository: it can still be cloned and fetched, but not pushed to, edited or renamed (needs registry:push and a true-super user)"
     )
     .action(async (name: string) => {
       await withCore(
@@ -215,7 +215,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("unarchive <name>")
     .description(
-      "Unarchive a marketplace repository, so it can be pushed to, edited and renamed again (needs registry:push and a fleet super user)"
+      "Unarchive a marketplace repository, so it can be pushed to, edited and renamed again (needs registry:push and a true-super user)"
     )
     .action(async (name: string) => {
       await withCore(
@@ -243,7 +243,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("rename <name> <new-name>")
     .description(
-      "Rename a marketplace repository; clones of the old URL keep working through a redirect (needs registry:push and a fleet super user)"
+      "Rename a marketplace repository; clones of the old URL keep working through a redirect (needs registry:push and a true-super user)"
     )
     .action(async (name: string, newName: string) => {
       await withCore(
@@ -273,7 +273,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("delete <name>")
     .description(
-      "Delete a marketplace repository: it is renamed to an archived tombstone, nothing is destroyed (needs registry:push and a fleet super user). Asks you to type the name, or pass --yes"
+      "Delete a marketplace repository: it is renamed to an archived tombstone, nothing is destroyed (needs registry:push and a true-super user). Asks you to type the name, or pass --yes"
     )
     .action(async (name: string) => {
       await withCore(
@@ -307,7 +307,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("push-status <name> [id]")
     .description(
-      "Show what the gateway did with a push to a marketplace repository: the newest rollout (or the one with that id), organization by organization. --wait follows it to the end and exits non-zero unless every organization applied (needs registry:push and a fleet super user)"
+      "Show what the gateway did with a push to a marketplace repository: the newest rollout (or the one with that id), organization by organization. --wait follows it to the end and exits non-zero unless every organization applied (needs registry:push and a true-super user)"
     )
     .option("--wait", "Poll until the rollout is over, printing progress; exit 0 only when every organization applied")
     .option(
@@ -338,7 +338,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("retry <name> <id>")
     .description(
-      "Apply a BEHIND rollout's left-behind organizations again, as the original pusher (needs registry:push and a fleet super user). Asks you to type the repository name, or pass --yes. --wait follows the retry to the end, as push-status --wait does"
+      "Apply a BEHIND rollout's left-behind organizations again, as the original pusher (needs registry:push and a true-super user). Asks you to type the repository name, or pass --yes. --wait follows the retry to the end, as push-status --wait does"
     )
     .option("--wait", "Poll until the retried rollout is over; exit 0 only when every organization applied")
     .option(
@@ -401,7 +401,7 @@ export function registerMarketplaceCommands(program: Command): void {
 
   market
     .command("tombstones")
-    .description("List deleted marketplace repositories awaiting a purge (needs registry:push and a fleet super user)")
+    .description("List deleted marketplace repositories awaiting a purge (needs registry:push and a true-super user)")
     .action(async () => {
       await withCore(
         globals(),
@@ -429,7 +429,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("purge <tombstone>")
     .description(
-      "Destroy a deleted marketplace repository, history and tags with it, for good (needs registry:push, a fleet super user and the history-manager grant). Asks you to type the tombstone name, or pass --confirm-purge"
+      "Destroy a deleted marketplace repository, history and tags with it, for good (needs registry:push, a true-super user and the history-manager grant). Asks you to type the tombstone name, or pass --confirm-purge"
     )
     .option("--confirm-purge", "Go ahead without asking (--yes alone never purges)")
     .action(async (tombstone: string, opts: { confirmPurge?: boolean }) => {
