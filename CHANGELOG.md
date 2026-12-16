@@ -19,7 +19,7 @@ Needs b6p-core with `core.secrets` (unreleased).
   (`--confirm-delete` skips that, `--yes` alone never deletes).
 - **`b6p secret run <name>... -- <command>`** (or `--project <p>`) runs a command with secrets as its environment
   variables only, masks their values (whole, split across writes, and line by line for multi-line values) with `***`
-  in its stdout and stderr, forwards Ctrl-C and SIGTERM, and exits with its exit code. Masking prevents accidents,
+  in its stdout and stderr, forwards SIGTERM and SIGHUP (and SIGINT when not run from a terminal, where Ctrl-C reaches the command directly, once), and exits with its exit code. Masking prevents accidents,
   not intent.
 
 ## [1.16.0] — 2026-12-18

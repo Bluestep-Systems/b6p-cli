@@ -207,12 +207,34 @@ export function pipeMasked(from: Readable, to: Writable, values: readonly string
 }
 
 /**
- * Signals passed on to the child while it runs. Ctrl-C in a terminal reaches the child directly as well (it shares
- * the foreground process group), so a child may see SIGINT twice.
+ * How `b6p secret run` handles each signal while its child runs: `forward` passes it on to the child; `ignore` only
+ * keeps b6p alive (so it can wait for the child and pass its exit status through) without passing it on.
  * @lastreviewed null
  */
-const FORWARDED_SIGNALS: readonly NodeJS.Signals[] =
-  process.platform === "win32" ? ["SIGINT", "SIGTERM"] : ["SIGINT", "SIGTERM", "SIGHUP"];
+export type SignalAction = "forward" | "ignore";
+
+/**
+ * The signals `b6p secret run` handles while its child runs, and what it does with each.
+ *
+ * The child is started in b6p's own process group (never detached), with b6p's stdin. When that stdin is a terminal,
+ * the child is in the terminal's foreground process group, so the terminal already delivers Ctrl-C's SIGINT to it:
+ * forwarding it as well would make the child see two. SIGINT is then only ignored by b6p. Without a terminal, a SIGINT
+ * was sent to b6p alone (by `kill`, a CI runner, a parent process), so it is forwarded. SIGTERM and SIGHUP are always
+ * forwarded (SIGHUP does not exist on Windows).
+ * @param platform `process.platform`
+ * @param stdinIsTTY Whether b6p's stdin, which the child inherits, is a terminal
+ * @lastreviewed null
+ */
+export function signalPlan(platform: NodeJS.Platform, stdinIsTTY: boolean): ReadonlyMap<NodeJS.Signals, SignalAction> {
+  const plan = new Map<NodeJS.Signals, SignalAction>([
+    ["SIGINT", stdinIsTTY ? "ignore" : "forward"],
+    ["SIGTERM", "forward"],
+  ]);
+  if (platform !== "win32") {
+    plan.set("SIGHUP", "forward");
+  }
+  return plan;
+}
 
 /**
  * How a child run by {@link runMaskedChild} ended.
@@ -243,7 +265,8 @@ export function exitCodeOf(outcome: ChildOutcome): number {
 
 /**
  * Run `command` with `env`, its stdin inherited and its stdout and stderr passed through a {@link SecretMasker} for
- * `values`. Signals the CLI receives meanwhile are forwarded to it. Resolves when the child has exited and its
+ * `values`. Signals the CLI receives meanwhile are handled as {@link signalPlan} says (a terminal's Ctrl-C is not
+ * forwarded: the child has it already). Resolves when the child has exited and its
  * output has been written; rejects only when it could not be started (the error names the program, never `env`).
  *
  * No shell runs the command: it is the program and its arguments, as typed after `--`.
@@ -258,17 +281,19 @@ export function runMaskedChild(
   return new Promise((resolve, reject) => {
     const [program, ...args] = command;
     const child = spawn(program, args, { env, stdio: ["inherit", "pipe", "pipe"], windowsHide: true });
-    const forward = (signal: NodeJS.Signals): void => {
-      if (child.exitCode === null && child.signalCode === null) {
+    const plan = signalPlan(process.platform, process.stdin.isTTY === true);
+    const onSignal = (signal: NodeJS.Signals): void => {
+      // An "ignore" signal still has this listener, which is what keeps b6p from exiting on it.
+      if (plan.get(signal) === "forward" && child.exitCode === null && child.signalCode === null) {
         child.kill(signal);
       }
     };
-    for (const signal of FORWARDED_SIGNALS) {
-      process.on(signal, forward);
+    for (const signal of plan.keys()) {
+      process.on(signal, onSignal);
     }
     const stopForwarding = (): void => {
-      for (const signal of FORWARDED_SIGNALS) {
-        process.removeListener(signal, forward);
+      for (const signal of plan.keys()) {
+        process.removeListener(signal, onSignal);
       }
     };
     const piped = Promise.all([

@@ -472,8 +472,9 @@ The tenant must have secrets switched on (a BlueStep true super user does that).
 **`run` is what an agent or a script should use**: the value reaches the command's environment without passing
 through stdout, shell history or a model's context. Its stdout and stderr pass through b6p, which replaces every
 value (and each line of a multi-line value) with `***`, a value split across writes included; its stdin is its own.
-The exit code is the command's (`128 +` the signal number when a signal ended it), and Ctrl-C and SIGTERM are passed
-on. A secret name that is not an environment variable name (letters, digits and `_`, not starting with a digit) is
+The exit code is the command's (`128 +` the signal number when a signal ended it), and SIGTERM and SIGHUP are passed on.
+Ctrl-C in a terminal reaches the command directly, once (b6p waits for it to exit); a SIGINT sent to b6p without a
+terminal is passed on. A secret name that is not an environment variable name (letters, digits and `_`, not starting with a digit) is
 refused, not renamed, and two secrets with one name are refused, before any value is read. No shell runs the command:
 use `sh -c '…'` for pipes or variables (on Windows, run `npm` and other `.cmd` programs through `cmd /c`).
 

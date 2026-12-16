@@ -191,7 +191,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   - `run` ([src/secretRun.ts](src/secretRun.ts)): the command is what follows the raw `--` (`splitRunArgs`, since
     commander drops it); every name is checked as an environment variable name, and for clashes, before any value is
     read (no renaming); no shell; stdio through `SecretMasker` (exact bytes, across chunks, longest value wins, a
-    possible prefix held back); exit code `exitCodeOf` the child's; signals forwarded. It prevents accidents, not
+    possible prefix held back); exit code `exitCodeOf` the child's; signals per `signalPlan`: SIGTERM/SIGHUP forwarded, SIGINT forwarded only when stdin is not a TTY (on a TTY the child, in the foreground group, already has it; b6p only keeps a listener so it stays alive). It prevents accidents, not
     intent: say so wherever it is described.
   - `rm` goes through `confirmByTyping` with `--confirm-delete` (`--yes` alone never deletes).
 - **A deploy config with an unknown key is refused by name** before anything is pushed

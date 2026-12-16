@@ -4,7 +4,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import { Err } from "@bluestep-systems/b6p-core";
-import { SecretMasker, exitCodeOf, isEnvName, maskNeedles, pipeMasked, splitRunArgs } from "../src/secretRun";
+import {
+  SecretMasker,
+  exitCodeOf,
+  isEnvName,
+  maskNeedles,
+  pipeMasked,
+  signalPlan,
+  splitRunArgs,
+} from "../src/secretRun";
 import { planGrant, resolveSecretsHost, stripOneNewline } from "../src/commands/secret";
 import { describeSecretsError } from "../src/secretErrors";
 
@@ -169,4 +177,19 @@ test("describeSecretsError redacts a token-shaped name", () => {
   const token = "b6p_t_" + "A".repeat(40);
   const err = new Err.SecretsNotSetError("GET v", { project: "default", secretName: token });
   assert.ok(!(describeSecretsError(err, "get") ?? "").includes(token));
+});
+
+test("signalPlan: a terminal's Ctrl-C is not forwarded (the child has it already); SIGTERM and SIGHUP always are", () => {
+  const tty = signalPlan("linux", true);
+  assert.equal(tty.get("SIGINT"), "ignore", "handled, so b6p stays alive, but not passed on");
+  assert.equal(tty.get("SIGTERM"), "forward");
+  assert.equal(tty.get("SIGHUP"), "forward");
+
+  const piped = signalPlan("linux", false);
+  assert.equal(piped.get("SIGINT"), "forward", "without a terminal a SIGINT was sent to b6p alone");
+  assert.equal(piped.get("SIGTERM"), "forward");
+
+  const windows = signalPlan("win32", true);
+  assert.equal(windows.get("SIGINT"), "ignore");
+  assert.equal(windows.has("SIGHUP"), false);
 });

@@ -572,8 +572,9 @@ export function registerSecretCommands(program: Command): void {
     .addHelpText(
       "after",
       "\nThe command's exit code is b6p's (128 + the signal's number when a signal ended it). Its stdin is its own;\n" +
-        "its stdout and stderr pass through b6p, so to the command they are pipes, not a terminal. Ctrl-C and SIGTERM\n" +
-        "are passed on to it. No shell runs it: for pipes or $VARIABLES use sh -c '...' (on Windows, run\n" +
+        "its stdout and stderr pass through b6p, so to the command they are pipes, not a terminal. SIGTERM and SIGHUP\n" +
+        "are passed on to it; Ctrl-C in a terminal reaches it directly (b6p waits for it), and a SIGINT sent to b6p\n" +
+        "without a terminal is passed on. No shell runs it: for pipes or $VARIABLES use sh -c '...' (on Windows, run\n" +
         "npm and other .cmd programs through cmd /c).\n\n" +
         "Masking replaces each value, and each line of a multi-line value, byte for byte. Output that could be the start\n" +
         "of a value is held until what follows shows it is not.\n\n" +
