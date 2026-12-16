@@ -224,11 +224,11 @@ test("edit: a bad value is refused before anything is sent", async () => {
   assert.equal(seen().length, 0);
 });
 
-test("edit: 403 not-permitted says only fleet super users may edit", async () => {
+test("edit: 403 not-permitted says only true-super users may edit", async () => {
   gateway.failNext({ method: "PATCH", status: 403, body: { error: "not-permitted", message: "no" } });
   const r = await b6p(["marketplace", "edit", "kb", "--description", "X"]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Only fleet super users may edit marketplace repositories/);
+  assert.match(r.stderr, /Only true-super users may edit marketplace repositories/);
 });
 
 // ---- archive / unarchive -----------------------------------------------------------------------------------
@@ -375,11 +375,11 @@ test("delete: a missing repository is not found", async () => {
   assert.match(r.stderr, /No marketplace repository has exactly that name/);
 });
 
-test("delete: 403 not-permitted says only fleet super users may delete", async () => {
+test("delete: 403 not-permitted says only true-super users may delete", async () => {
   gateway.failNext({ method: "DELETE", status: 403, body: { error: "not-permitted", message: "no" } });
   const r = await b6p(["--yes", "marketplace", "delete", "kb"]);
   assert.equal(r.code, 1);
-  assert.match(r.stderr, /Only fleet super users may delete marketplace repositories/);
+  assert.match(r.stderr, /Only true-super users may delete marketplace repositories/);
 });
 
 test("delete: 409 repo-exists (the tombstone's name is held) says nothing was deleted", async () => {
@@ -488,7 +488,7 @@ test("purge: without the history-manager grant says what is needed", async () =>
   assert.equal(r.stdout, "");
   assert.match(r.stderr, /history-manager/);
   assert.match(r.stderr, /registry:push/);
-  assert.match(r.stderr, /fleet super/);
+  assert.match(r.stderr, /true-super/);
   assert.match(r.stderr, /nothing was purged/i);
   assert.ok(gateway.tombstones.has(t));
 

@@ -258,7 +258,7 @@ test("kb create --access private needs no question, and a bad --access is refuse
   seen = [];
   const bad = await b6p(["kb", "create", "guides", "--access", "world"]);
   assert.equal(bad.code, 1);
-  assert.match(bad.stderr, /--access world is not understood\. Use public, private, fleet-supers or supers/);
+  assert.match(bad.stderr, /--access world is not understood\. Use public, private, true-supers or supers/);
   assert.equal(seen.length, 0);
 });
 
@@ -390,8 +390,8 @@ test("a gateway that sends no access back is reported as not reported, and an ac
   assert.match(plain.stdout, /access: not reported/);
 });
 
-test("kb create --access fleet-supers and supers send the kind with no confirmation and print it by name", async () => {
-  for (const kind of ["fleet-supers", "supers"]) {
+test("kb create --access true-supers and supers send the kind with no confirmation and print it by name", async () => {
+  for (const kind of ["true-supers", "supers"]) {
     seen = [];
     const r = await b6p(["kb", "create", `int-${kind}`, "--access", kind]);
     assert.equal(r.code, 0, r.stderr);
@@ -404,11 +404,18 @@ test("kb create --access fleet-supers and supers send the kind with no confirmat
   assert.equal(seen.length, 0);
 });
 
-test("kb set --access fleet-supers sends it with no confirmation; the gateway's refusal is shown, not pre-checked", async () => {
+test("kb set --access fleet-supers (the old name) sends true-supers with no confirmation; the gateway's refusal is shown, not pre-checked", async () => {
   const ok = await b6p(["kb", "set", "docs", "--access", "fleet-supers"]);
   assert.equal(ok.code, 0, ok.stderr);
-  assert.deepEqual(seen.find((s) => s.method === "PATCH")?.body, { access: { kind: "fleet-supers" } });
-  assert.match(ok.stdout, /access: fleet-supers/);
+  assert.deepEqual(seen.find((s) => s.method === "PATCH")?.body, { access: { kind: "true-supers" } });
+  assert.match(ok.stdout, /access: true-supers/);
+
+  // a gateway answering the old spelling (every gateway, until web-global writes the new one) prints true-supers
+  seen = [];
+  row.access = "fleet-supers";
+  const shown = await b6p(["kb", "set", "docs", "--title", "Docs again"]);
+  assert.equal(shown.code, 0, shown.stderr);
+  assert.match(shown.stdout, /access: true-supers/);
 
   seen = [];
   row.access = "private";
