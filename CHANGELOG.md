@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs b6p-core 1.15.0.
+
+### Fixed
+
+- **`b6p marketplace push-status` and `retry` read a rollout the gateway recovered after a restart** (ClickUp
+  1k5g91bw26z). Such a rollout has no person who pushed it, and it used to fail as a malformed answer. It now prints
+  `pushed:    <time> by the gateway (recovered after a restart)`; `--json` carries `pusher` as `{ "kind":
+  "crash-recovery" }` (and `{ "kind": "global-user", "classid", "seqnum" }` for a person, which gains the `kind`).
+
 ## [1.14.0] — 2026-12-16
 
 Needs b6p-core 1.14.0.
