@@ -626,3 +626,40 @@ test("in a terminal, secret token set and secret set read one line and echo noth
   assert.match(pem.out, /more than one line, so none of it was stored/);
   assert.equal(tenant.projects.get("default")?.secrets.has("PEM"), false, "never a partial value");
 });
+
+test("only project admin changes --readable / --allowed-host; write alone sets values", async () => {
+  tenant.addProject("wo", [{ principalType: "user", principalId: "u1", access: "write" }]);
+  for (const flags of [["--readable"], ["--allowed-host", "api.vendor.com"]]) {
+    const refused = await b6p(["secret", "set", "wo/API_KEY", ...flags], VALUE);
+    assert.equal(refused.code, 1, flags.join(" "));
+    assert.match(refused.stderr, /FORBIDDEN/);
+    assert.match(refused.stderr, /can only be changed with admin on project wo/);
+    assert.match(refused.stderr, /with write you can store and replace values/);
+    assert.ok(!refused.stderr.includes(VALUE));
+    assert.equal(tenant.projects.get("wo")?.secrets.has("API_KEY"), false, "nothing stored");
+  }
+
+  const plain = await b6p(["secret", "set", "wo/API_KEY"], VALUE);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.equal(tenant.projects.get("wo")?.secrets.get("API_KEY")?.value, VALUE);
+
+  const changeOnly = await b6p(["secret", "set", "wo/API_KEY", "--keep-value", "--readable"]);
+  assert.equal(changeOnly.code, 1);
+  assert.match(changeOnly.stderr, /can only be changed with admin/);
+
+  tenant.projects.get("wo")?.grants.push({ principalType: "user", principalId: "u1", access: "admin" });
+  const admin = await b6p([
+    "secret",
+    "set",
+    "wo/API_KEY",
+    "--keep-value",
+    "--readable",
+    "--allowed-host",
+    "api.vendor.com",
+  ]);
+  assert.equal(admin.code, 0, admin.stderr);
+  const stored = tenant.projects.get("wo")?.secrets.get("API_KEY");
+  assert.equal(stored?.valueReadable, true);
+  assert.deepEqual(stored?.allowedHosts, ["api.vendor.com"]);
+  assert.equal(stored?.value, VALUE);
+});
