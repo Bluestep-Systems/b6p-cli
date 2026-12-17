@@ -107,6 +107,12 @@ export function describeSetup(result: GitCredentialSetupResult, file: string | n
   for (const host of result.hosts) {
     if (!host.configured && !heldHosts.has(host.host)) {
       warn.push(notSetUpLine(host));
+    } else if (!host.configured && host.alsoAsked.length > 0) {
+      // A held-back row: no "move your entries" advice (the question below is the way on), but the exposure stays
+      // said, since b6p's row may already be installed with this helper added after it.
+      warn.push(
+        `${host.host}: git also asks ${quoted(host.alsoAsked)}, which could see or keep the token wherever b6p answers.`
+      );
     }
   }
   for (const kept of result.keptResets) {
@@ -254,8 +260,10 @@ export function describeHeldBack(heldBack: readonly GitCredentialHeldBack[]): st
  * @lastreviewed null
  */
 export const REPLACE_QUESTION =
-  "Let b6p answer for these sites instead? Git then asks b6p, and not the helpers listed, for them; a BlueStep " +
-  "site b6p does not answer for (one the gateway does not vouch for) gets no credential from those helpers any more.";
+  "Let b6p answer for these sites instead? Git then asks b6p, and not the helpers listed in your system and global " +
+  "git config, for them; a BlueStep site b6p does not answer for (one the gateway does not vouch for) gets no " +
+  "credential from those helpers any more. A helper set in a repository's own git config can still run there; " +
+  "setup warns about those separately.";
 
 /** What is said when the held-back helpers are kept, by choice or because nobody can be asked. */
 export function keptHelpersLines(heldBack: readonly GitCredentialHeldBack[]): string[] {

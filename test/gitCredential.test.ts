@@ -34,6 +34,7 @@ import {
   OFFER_QUESTION,
   hintAfterPull,
   offerGitSetup,
+  runSetupGit,
   settleHeldBack,
   type GitSetupOffer,
 } from "../src/gitSetupRun";
@@ -266,6 +267,106 @@ test("nothing held back: no question, no replace, nothing said", async () => {
   assert.equal(t.asked.length, 0);
   assert.equal(t.replaced(), 0);
   assert.deepEqual(t.said, []);
+});
+
+/** `runSetupGit` on a stub core that holds one row back, with the real CliPrompt and a given stdin. */
+async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; typed?: string }) {
+  const calls: { replaceSiteHelpers?: boolean }[] = [];
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const prompt = new CliPrompt({ autoYes: opts.yes, json: opts.json, input, output });
+  const info: string[] = [];
+  const json: unknown[] = [];
+  prompt.info = (m: string) => void info.push(m);
+  const heldStatus = status({ hosts: [host({ host: "*.bluestep.net", source: "site-domain", configured: false })] });
+  const ctx = {
+    core: {
+      gitCredential: {
+        setupStatus: async () => heldStatus,
+        setupGit: async (o: { replaceSiteHelpers?: boolean }) => {
+          calls.push(o);
+          return setupResult({
+            added: [],
+            hosts: heldStatus.hosts,
+            heldBack: o.replaceSiteHelpers === true ? [] : [HELD],
+          });
+        },
+      },
+    },
+    prompt,
+    spinner: { stop: () => {} },
+    globalOpts: { yes: opts.yes, json: opts.json },
+    emitJson: (p: unknown) => void json.push(p),
+  } as unknown as Parameters<typeof runSetupGit>[0];
+  const before = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: opts.tty, configurable: true });
+  try {
+    const pending = runSetupGit(ctx);
+    if (opts.typed !== undefined) {
+      input.write(opts.typed);
+    }
+    await pending;
+  } finally {
+    if (before === undefined) {
+      delete (process.stdin as { isTTY?: boolean }).isTTY;
+    } else {
+      Object.defineProperty(process.stdin, "isTTY", before);
+    }
+    prompt.close();
+  }
+  return { calls, info, json };
+}
+
+test("runSetupGit with a row held back: --yes, --json and no TTY never replace", async () => {
+  for (const o of [
+    { yes: true, tty: true },
+    { json: true, tty: true },
+    { tty: false },
+    { yes: true, json: true, tty: false },
+  ]) {
+    const r = await runHeld(o);
+    assert.deepEqual(r.calls, [{ cwd: process.cwd() }], JSON.stringify(o));
+    assert.equal(r.json.length, 1);
+    assert.deepEqual((r.json[0] as { heldBack: unknown[] }).heldBack, [HELD]);
+  }
+});
+
+test("runSetupGit in a terminal: Enter is the default and means no; typing yes replaces", async () => {
+  const enter = await runHeld({ tty: true, typed: "\n" });
+  assert.equal(enter.calls.length, 1);
+  assert.ok(enter.info.includes("Those sites keep their helpers."));
+  const no = await runHeld({ tty: true, typed: "no\n" });
+  assert.equal(no.calls.length, 1);
+  const yes = await runHeld({ tty: true, typed: "yes\n" });
+  assert.deepEqual(yes.calls, [{ cwd: process.cwd() }, { cwd: process.cwd(), replaceSiteHelpers: true }]);
+});
+
+test("the replace question lists no as the first (default) option", async () => {
+  const seen: string[][] = [];
+  await settleHeldBack({
+    first: setupResult({ heldBack: [HELD] }),
+    interactive: true,
+    confirm: async (_m, options) => {
+      seen.push(options);
+      return options[0];
+    },
+    info: () => {},
+    replace: async () => assert.fail("Enter must not replace"),
+  });
+  assert.deepEqual(seen, [["No", "Yes"]]);
+});
+
+test("a held-back row keeps the token-exposure warning, without the move-your-entries advice", () => {
+  const lines = describeSetup(
+    setupResult({
+      heldBack: [HELD],
+      hosts: [host({ host: "*.bluestep.net", configured: false, alsoAsked: ["store"] })],
+    }),
+    "/g"
+  );
+  assert.deepEqual(lines.warn, [
+    "*.bluestep.net: git also asks `store`, which could see or keep the token wherever b6p answers.",
+  ]);
 });
 
 // ── Unit: wording ─────────────────────────────────────────────────────

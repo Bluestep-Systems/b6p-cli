@@ -62,6 +62,7 @@ export async function runSetupGit(ctx: CliContext): Promise<void> {
         hosts: [],
         otherHelpers: status.otherHelpers,
         keptResets: [],
+        heldBack: [],
         scope: status.scope,
         file: null,
       });
