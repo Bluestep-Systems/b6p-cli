@@ -16,7 +16,8 @@ export type SecretOperation =
   | "grant"
   | "grant-list"
   | "run"
-  | "token";
+  | "token"
+  | "set-settings";
 
 /**
  * How a secrets token is made and stored. Tenant secrets take a separate, secrets-only token (ruling 2026-12-16):
@@ -55,6 +56,7 @@ const FORBIDDEN_NEEDS: Record<SecretOperation, "read" | "write" | "admin"> = {
   "grant-list": "admin",
   run: "read",
   token: "read",
+  "set-settings": "admin",
 };
 
 function assertNever(value: never): never {
@@ -112,6 +114,9 @@ export function describeSecretsError(err: unknown, operation: SecretOperation): 
   if (err instanceof Err.SecretsForbiddenError) {
     if (operation === "project-create") {
       return `${what}\nOnly organization administrators and super users create secrets projects. Ask one to create it; the creator gets admin on it and can grant you access.`;
+    }
+    if (operation === "set-settings") {
+      return `${what}\nWhether scripts may read the value (--readable / --no-readable) and where a reference may be sent (--allowed-host / --any-host) can only be changed with admin on ${project === null ? "the project" : `project ${project}`}: with write you can store and replace values, nothing else. Leave those options out, or ask someone with admin on it to change them.`;
     }
     const level = FORBIDDEN_NEEDS[operation];
     const on = project === null ? "the project" : `project ${project}`;

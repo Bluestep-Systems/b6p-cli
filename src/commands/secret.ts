@@ -392,16 +392,16 @@ export function registerSecretCommands(program: Command): void {
     )
     .option(
       "--readable",
-      "Let scripts read the value with B.secret.get (off by default: scripts hold only a reference)"
+      "Let scripts read the value with B.secret.get (off by default: scripts hold only a reference). Needs admin on the project"
     )
-    .option("--no-readable", "Scripts may hold only a reference to it again")
+    .option("--no-readable", "Scripts may hold only a reference to it again (admin on the project)")
     .option(
       "--allowed-host <host>",
-      "Only send a reference to this host (repeat for several); replaces the list",
+      "Only send a reference to this host (repeat for several); replaces the list. Needs admin on the project",
       collect,
       undefined
     )
-    .option("--any-host", "Clear the allowed hosts: a reference may be sent to any host")
+    .option("--any-host", "Clear the allowed hosts: a reference may be sent to any host (admin on the project)")
     .option(
       "--keep-value",
       "Change only --readable / --allowed-host / --any-host; the stored value stays, stdin is not read"
@@ -447,7 +447,10 @@ export function registerSecretCommands(program: Command): void {
               );
               return;
             }
-            await runSecrets(ctx, "set", opts.host, async (tenant, sent) => {
+            // Whether scripts may read the value, and where a reference may go, are admin's to change (ruling
+            // 2026-12-16): write alone stores and replaces values.
+            const changesSettings = opts.readable !== undefined || allowedHosts !== undefined;
+            await runSecrets(ctx, changesSettings ? "set-settings" : "set", opts.host, async (tenant, sent) => {
               const address = parseSecretRef(ref);
               let value: Uint8Array | undefined;
               if (opts.keepValue !== true) {

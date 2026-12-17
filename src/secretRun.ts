@@ -364,6 +364,26 @@ export const DENIED_ENV_NAMES: ReadonlySet<string> = new Set([
   "COMSPEC",
   "PATHEXT",
   "PSMODULEPATH",
+  "OPENSSL_CONF",
+  "OPENSSL_ENGINES",
+  "ZDOTDIR",
+  "INPUTRC",
+  "LESSOPEN",
+  "LESSCLOSE",
+  "RUSTC_WRAPPER",
+  "RUSTFLAGS",
+  "GOFLAGS",
+  "PHPRC",
+  "PHP_INI_SCAN_DIR",
+  "MAVEN_OPTS",
+  "GRADLE_OPTS",
+  "ANT_OPTS",
+  "SBT_OPTS",
+  "SSL_CERT_FILE",
+  "SSL_CERT_DIR",
+  "REQUESTS_CA_BUNDLE",
+  "CURL_CA_BUNDLE",
+  "PERL5DB",
 ]);
 
 /**
@@ -396,6 +416,12 @@ export const DENIED_ENV_PREFIXES: readonly string[] = [
   "COR_",
   "CORECLR_",
   "MSBUILD",
+  "LUA_",
+  "XDG_",
+  "CARGO_",
+  "R_PROFILE",
+  "R_ENVIRON",
+  "R_LIBS",
 ];
 
 /**

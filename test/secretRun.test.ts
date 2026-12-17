@@ -6,6 +6,8 @@ import { PassThrough } from "node:stream";
 import { Err } from "@bluestep-systems/b6p-core";
 import {
   SecretMasker,
+  DENIED_ENV_NAMES,
+  DENIED_ENV_PREFIXES,
   decideTerminalDelivery,
   envNameRefusal,
   exitCodeOf,
@@ -177,6 +179,9 @@ test("describeSecretsError: core's message first, then the way out; undefined fo
   const forbidden = new Err.SecretsForbiddenError("PUT y", { project: "payments", secretName: "K" });
   assert.match(describeSecretsError(forbidden, "set") ?? "", /needs write access on project payments/);
   assert.match(describeSecretsError(forbidden, "project-create") ?? "", /Only organization administrators/);
+  const settings = describeSecretsError(forbidden, "set-settings") ?? "";
+  assert.match(settings, /can only be changed with admin on project payments/);
+  assert.match(settings, /with write you can store and replace values/);
 
   const notFound = new Err.SecretsNotFoundError("GET z", { project: "p", secretName: "K" });
   assert.match(describeSecretsError(notFound, "get") ?? "", /b6p secret list --project p/);
@@ -325,4 +330,106 @@ test("readHiddenLine: a multi-line paste is refused whole, in one read or severa
 test("readHiddenLine: Ctrl-C cancels", async () => {
   const { error } = await hidden([{ text: "abc\u0003" }]);
   assert.ok(error instanceof PromptCancelledError);
+});
+
+// Pinned: identical to the shared denylist web refuses at set time (campaign process.md). Change both together.
+test("the denylist is exactly the shared one", () => {
+  assert.deepEqual(
+    [...DENIED_ENV_NAMES],
+    [
+      "PATH",
+      "HOME",
+      "SHELL",
+      "ENV",
+      "BASH_ENV",
+      "IFS",
+      "CDPATH",
+      "PS4",
+      "PROMPT_COMMAND",
+      "SHELLOPTS",
+      "BASHOPTS",
+      "TMPDIR",
+      "TMP",
+      "TEMP",
+      "EDITOR",
+      "VISUAL",
+      "PAGER",
+      "BROWSER",
+      "GCONV_PATH",
+      "LOCPATH",
+      "HOSTALIASES",
+      "RES_OPTIONS",
+      "NLSPATH",
+      "JAVA_TOOL_OPTIONS",
+      "_JAVA_OPTIONS",
+      "JDK_JAVA_OPTIONS",
+      "CLASSPATH",
+      "PERL5OPT",
+      "PERL5LIB",
+      "PERLLIB",
+      "RUBYOPT",
+      "RUBYLIB",
+      "GEM_HOME",
+      "GEM_PATH",
+      "COMSPEC",
+      "PATHEXT",
+      "PSMODULEPATH",
+      "OPENSSL_CONF",
+      "OPENSSL_ENGINES",
+      "ZDOTDIR",
+      "INPUTRC",
+      "LESSOPEN",
+      "LESSCLOSE",
+      "RUSTC_WRAPPER",
+      "RUSTFLAGS",
+      "GOFLAGS",
+      "PHPRC",
+      "PHP_INI_SCAN_DIR",
+      "MAVEN_OPTS",
+      "GRADLE_OPTS",
+      "ANT_OPTS",
+      "SBT_OPTS",
+      "SSL_CERT_FILE",
+      "SSL_CERT_DIR",
+      "REQUESTS_CA_BUNDLE",
+      "CURL_CA_BUNDLE",
+      "PERL5DB",
+    ]
+  );
+  assert.deepEqual(
+    [...DENIED_ENV_PREFIXES],
+    [
+      "LD_",
+      "DYLD_",
+      "NODE_",
+      "NPM_CONFIG_",
+      "YARN_",
+      "PYTHON",
+      "PIP_",
+      "GIT_",
+      "SSH_",
+      "GNUPG",
+      "GPG_",
+      "DOCKER_",
+      "KUBE",
+      "HTTP_PROXY",
+      "HTTPS_PROXY",
+      "ALL_PROXY",
+      "NO_PROXY",
+      "CURL_",
+      "WGETRC",
+      "B6P_",
+      "ELECTRON_",
+      "DOTNET_",
+      "COR_",
+      "CORECLR_",
+      "MSBUILD",
+      "LUA_",
+      "XDG_",
+      "CARGO_",
+      "R_PROFILE",
+      "R_ENVIRON",
+      "R_LIBS",
+    ]
+  );
 });

@@ -194,7 +194,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
     possible prefix held back); exit code `exitCodeOf` the child's; signals per `signalPlan`: SIGTERM/SIGHUP forwarded, SIGINT forwarded only when b6p is not in its terminal's foreground group (there the child already has it; b6p only keeps a listener so it stays alive). It prevents accidents, not
     intent: say so wherever it is described.
   - `run` refuses, before reading any value, a name `envNameRefusal` refuses (the shared denylist, kept identical to
-    web's, or a variable already set in b6p's environment) and lists the names it passes on stderr. Ctrl-C forwarding
+    web's and pinned by a test, or a variable already set in b6p's environment) and lists the names it passes on stderr. Ctrl-C forwarding
     is decided by `terminalDeliversSigint` (b6p in its terminal's foreground group, from `ps` by absolute path; never
     from stdin alone).
   - `set`'s terminal prompt is `readHiddenLine` ([src/hiddenInput.ts](src/hiddenInput.ts)), not `CliPrompt`: it echoes
@@ -206,6 +206,8 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
     `b6p secret token set | status | forget`. `set` reads it as `secret set` reads a value (stdin, or
     `readHiddenLine`; argv, a hidden `--token`/`--value` and unknown options refused unquoted); `status` never prints
     it. The CLI never reads either token itself.
+  - `set` with `--readable`/`--no-readable`/`--allowed-host`/`--any-host` runs as operation `set-settings`: those
+    need project `admin` (ruling 2026-12-16), and its FORBIDDEN text says so.
   - `rm` goes through `confirmByTyping` with `--confirm-delete` (`--yes` alone never deletes).
 - **A deploy config with an unknown key is refused by name** before anything is pushed
   (`deployConfigKeyProblem` in [src/deployRun.ts](src/deployRun.ts)), at the top level and in each
