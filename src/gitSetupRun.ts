@@ -4,9 +4,12 @@ import {
   type GitCredentialSetupResult,
   type GitCredentialSetupStatus,
 } from "@bluestep-systems/b6p-core";
+import * as fs from "node:fs";
 import { withCore, type CliContext } from "./context";
 import {
+  B6P_NOT_ON_PATH,
   SETUP_GIT_COMMAND,
+  b6pOnPath,
   cloneHint,
   describeAutoSetup,
   describeGitSetupError,
@@ -95,13 +98,14 @@ export interface GitSetupAuto {
   /** `--no-setup-git`: leave git alone and give the hint instead. */
   skip: boolean;
   status(): Promise<GitCredentialSetupStatus>;
-  /** Run core's setup and name the file it wrote (`null` when nothing was written). */
+  /** Whether git could run `b6p` by name (see `b6pOnPath`). */
+  b6pOnPath(): boolean;
+  /** Run core's setup and name the file it wrote (`null` when nothing was written or git does not say). */
   setup(): Promise<{ result: GitCredentialSetupResult; file: string | null }>;
   info(message: string): void;
   warn(message: string): void;
 }
 
-export const SKIP_FLAG = "--no-setup-git";
 export const OFFER_HINT = `To let plain git pull and git push use this token, run \`${SETUP_GIT_COMMAND}\`.`;
 
 /**
@@ -109,7 +113,7 @@ export const OFFER_HINT = `To let plain git pull and git push use this token, ru
  *
  * - `configured`: whether git uses the token for every host b6p answers for; `false` when there is
  *   no host yet, `null` when git could not be checked.
- * - `hint`: the one-line hint, when git was left alone (`--no-setup-git`) or could not be set up.
+ * - `hint`: what to do, when git was left alone (`--no-setup-git`, no `b6p` on the `PATH`) or setup failed.
  * - `added`: the hosts this run wrote to the git config.
  * @lastreviewed null
  */
@@ -125,9 +129,11 @@ export interface GitSetupOutcome {
  * setup writes only b6p's own hosts and `b6p auth setup-git --remove` takes it out. `--no-setup-git` gives the
  * one-line hint instead.
  *
- * Never fails the command: the token is stored by now, so a git that is missing or too old, or a config file that
- * cannot be written, is a warning and the hint. Nothing is said when git is set up already, when there is no host
- * yet, or when git cannot be checked (that is `b6p auth status`'s and `b6p auth setup-git`'s to report).
+ * Never fails the command: the token is stored by now, so a setup that fails (a git too old for it, a config file
+ * that cannot be written) is a warning and the hint. With no `b6p` on the `PATH` nothing is written, and a warning
+ * says why: git runs the helper by name, and setup stops the helpers git asked before. Nothing is said when git is
+ * set up already, when there is no host yet, or when git cannot be checked at all (missing, or older than the
+ * helper needs; that is `b6p auth status`'s and `b6p auth setup-git`'s to report).
  * @lastreviewed null
  */
 export async function autoGitSetup(auto: GitSetupAuto): Promise<GitSetupOutcome> {
@@ -145,6 +151,10 @@ export async function autoGitSetup(auto: GitSetupAuto): Promise<GitSetupOutcome>
     auto.info(OFFER_HINT);
     return { configured: false, hint: OFFER_HINT, added: [] };
   }
+  if (!auto.b6pOnPath()) {
+    auto.warn(B6P_NOT_ON_PATH);
+    return { configured: false, hint: B6P_NOT_ON_PATH, added: [] };
+  }
   try {
     const { result, file } = await auto.setup();
     const lines = describeAutoSetup(result, file);
@@ -156,13 +166,9 @@ export async function autoGitSetup(auto: GitSetupAuto): Promise<GitSetupOutcome>
     }
     return { configured: result.hosts.every((h) => h.configured), hint: null, added: [...result.added] };
   } catch (err) {
-    const why =
-      err instanceof Err.GitCredentialSetupError
-        ? describeGitSetupError(err.message)
-        : err instanceof Error
-          ? err.message
-          : String(err);
-    auto.warn(`git was not set up to use this token: ${why}`);
+    // Core's words alone: describeGitSetupError's "run the command again" would mean signing in again here. The
+    // hint that follows names the command to run.
+    auto.warn(`git was not set up to use this token: ${err instanceof Error ? err.message : String(err)}`);
     auto.info(OFFER_HINT);
     return { configured: false, hint: OFFER_HINT, added: [] };
   }
@@ -178,10 +184,26 @@ export function gitSetupAfterToken(ctx: CliContext, skip: boolean): Promise<GitS
   return autoGitSetup({
     skip,
     status: () => ctx.core.gitCredential.setupStatus({ cwd }),
+    b6pOnPath: () =>
+      b6pOnPath(process.env.PATH, process.platform, (file) => {
+        try {
+          return fs.statSync(file).isFile();
+        } catch {
+          return false;
+        }
+      }),
     setup: async () => {
       const result = await ctx.core.gitCredential.setupGit({ cwd });
-      // The file setup wrote, as git itself reports it; core's result names the hosts but not the file.
-      const file = result.added.length > 0 ? await gitConfigRunner().globalFile() : null;
+      // The file setup wrote, as git itself reports it; core's result names the hosts but not the file. Setup is
+      // done by now: a git that will not name the file only shortens the line.
+      let file: string | null = null;
+      if (result.added.length > 0) {
+        try {
+          file = await gitConfigRunner().globalFile();
+        } catch {
+          file = null;
+        }
+      }
       return { result, file };
     },
     info: (message) => ctx.prompt.info(message),

@@ -118,8 +118,9 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   wording is in [src/gitSetup.ts](src/gitSetup.ts); what is set up and why is core's.
 - **`auth login` and `auth set` set git up without asking** (`autoGitSetup` in [src/gitSetupRun.ts](src/gitSetupRun.ts)):
   one line says the hosts, the file and how to undo it (`describeAutoSetup`), in every mode; `--no-setup-git` gives
-  the hint instead. It never fails the command (the token is stored by then): a git that is missing or too old is a
-  warning. Do not bring the question back: nobody had a reason to answer no, and a prompt after the Enter prompt is
+  the hint instead. It never fails the command (the token is stored by then): a failed setup is a warning. With no
+  `b6p` on the `PATH` (`b6pOnPath`, a file check that runs nothing) it writes nothing and warns: git runs the helper
+  by name, and setup turns the earlier helpers off for those hosts. Do not bring the question back: nobody had a reason to answer no, and a prompt after the Enter prompt is
   where the doubled echo lived. Under `--json` the `git` field is `{ configured, hint, added }`.
 - **A readline interface closed on purpose keeps its `close` listeners** (`CliPrompt.discardRL` marks it instead):
   one of them is readline's own, and without it the closed interface stays on stdin and echoes every key of the next

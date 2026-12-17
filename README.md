@@ -78,7 +78,8 @@ Set git to use this token for gateway.bluestep.net, in /home/you/.gitconfig. Und
 
 The last line is b6p setting git up so plain `git pull` and `git push` use the token
 ([details](#plain-git-pull-and-git-push)). It asks nothing, writes only for BlueStep's hosts, and says nothing when
-git is set up already. `--no-setup-git` leaves git alone.
+git is set up already. `--no-setup-git` leaves git alone. A sign-in stopped with Ctrl-C does not set git up, even
+when its token was stored: run `b6p auth setup-git`.
 
 On the gateway's `/device` page you sign in with Microsoft, type the code, check what is asking ("b6p on
 your-laptop") and choose **Allow**. Type the code yourself: it is never put in a link, and nobody at BlueStep will
@@ -681,11 +682,13 @@ echo "$B6P_TOKEN" | b6p auth set
 ```
 
 `auth set` sets git up to use the token, as `auth login` does, piped or not, and says so in one line. With
-`--no-setup-git` it leaves git alone and prints a one-line hint to run `b6p auth setup-git`. A git that is missing
-or too old is a warning, never a failure. Under `--json` what happened is in the result instead:
+`--no-setup-git` it leaves git alone and prints a one-line hint to run `b6p auth setup-git`. git is also left alone,
+with a warning, when no `b6p` is on your `PATH` (a downloaded binary, `npx`): git runs `b6p` by name. A setup that
+fails is a warning, never a failure, and a git that is missing or older than 2.27 is only reported by
+`b6p auth status`. Under `--json` what happened is in the result instead:
 `{ "authenticated": true, "git": { "configured": true, "hint": null, "added": ["gateway.bluestep.net"] } }`
-(`added` is the hosts this run wrote; `configured` is `null` when git could not be checked; `hint` is the hint's
-text when git was left alone or could not be set up). `b6p --json auth status` carries git's state as `git`: core's
+(`added` is the hosts this run wrote; `configured` is `null` when git could not be checked; `hint` says what to do
+when git was left alone or could not be set up). `b6p --json auth status` carries git's state as `git`: core's
 status (`configured`, `hosts`, `otherHelpers`, `scope`) with `error: null`, or `{ "error": "<why>" }` when
 git cannot be checked. It also carries the sign-in: `method` (`login`, `pasted` or `null`), `account`, `alias`,
 `expiresAt`, and `signIn`, core's whole offline description (`tokenPrefix`, `gateway`, `signedInGateway`,

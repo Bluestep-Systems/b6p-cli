@@ -10,7 +10,7 @@ import {
   parseRefreshDays,
 } from "../tokenExpiry";
 import { runGitCredentialHelper } from "../gitCredentialHelper";
-import { gitStatusLine } from "../gitSetup";
+import { SKIP_FLAG, gitStatusLine } from "../gitSetup";
 import { answerWithCore, runRemoveGit, runSetupGit } from "../gitSetupRun";
 import { mcpHeadersWithCore, runMcpHeadersHelper } from "../mcpHeadersHelper";
 import { describeAuthCheck, runAuthCheck } from "../authCheck";
@@ -31,7 +31,7 @@ export function registerAuthCommands(program: Command): void {
   auth
     .command("set")
     .description("Set or update the access token")
-    .option("--no-setup-git", NO_SETUP_GIT_HELP)
+    .option(SKIP_FLAG, NO_SETUP_GIT_HELP)
     .action(async (opts: { setupGit?: boolean }) => {
       await withCore(globals(), (ctx) => runSetToken(ctx, { noSetupGit: opts.setupGit === false }));
     });
@@ -48,7 +48,7 @@ export function registerAuthCommands(program: Command): void {
     )
     .option("--no-browser", "Print the sign-in page's address instead of offering to open it")
     .option("--with-token", "Read a token from stdin and store it instead, as `b6p auth set` does")
-    .option("--no-setup-git", NO_SETUP_GIT_HELP)
+    .option(SKIP_FLAG, NO_SETUP_GIT_HELP)
     .action(async (opts: { hostname?: string; browser?: boolean; withToken?: boolean; setupGit?: boolean }) => {
       await withCore(
         globals(),

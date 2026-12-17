@@ -6,6 +6,7 @@ import type {
   GitCredentialSetupResult,
   GitCredentialSetupStatus,
 } from "@bluestep-systems/b6p-core";
+import * as path from "node:path";
 
 // Terminal wording for core's git credential helper (`core.gitCredential`). Everything here is a
 // pure function of what core returned: core decides what is set up and why, this only says it, and
@@ -13,6 +14,41 @@ import type {
 
 /** The command that sets git up, as the user types it. */
 export const SETUP_GIT_COMMAND = "b6p auth setup-git";
+
+/** The flag that makes `b6p auth login` and `b6p auth set` leave git alone. */
+export const SKIP_FLAG = "--no-setup-git";
+
+/**
+ * Said instead of setting git up when no `b6p` is on the `PATH`: git runs the helper by name, and setup also stops
+ * the helpers git asked before for those hosts, so a setup git cannot run would leave it with no credentials.
+ * @lastreviewed null
+ */
+export const B6P_NOT_ON_PATH =
+  "git was not set up to use this token: git runs `b6p` by name, and there is no `b6p` on your PATH " +
+  `(a downloaded binary, or one run through npx or node). Put b6p on your PATH, then run \`${SETUP_GIT_COMMAND}\`.`;
+
+/**
+ * Whether a `b6p` that git could run by name is on the `PATH`: a file named `b6p` (on Windows also `b6p.exe`,
+ * `b6p.cmd` or `b6p.bat`) in one of its folders. Nothing is run.
+ * @param pathValue The `PATH` variable's value
+ * @param platform `process.platform`
+ * @param isFile Whether a path is an existing file
+ * @lastreviewed null
+ */
+export function b6pOnPath(
+  pathValue: string | undefined,
+  platform: NodeJS.Platform,
+  isFile: (file: string) => boolean
+): boolean {
+  const windows = platform === "win32";
+  const names = windows ? ["b6p.exe", "b6p.cmd", "b6p.bat", "b6p"] : ["b6p"];
+  const join = windows ? path.win32.join : path.posix.join;
+  return (pathValue ?? "")
+    .split(windows ? ";" : ":")
+    .map((dir) => dir.trim().replace(/^"(.*)"$/, "$1"))
+    .filter((dir) => dir !== "")
+    .some((dir) => names.some((name) => isFile(join(dir, name))));
+}
 
 /**
  * Lines for the user, split by channel: `info` for plain reports, `warn` for something the user
@@ -139,7 +175,7 @@ export function describeAutoSetup(result: GitCredentialSetupResult, file: string
   if (result.added.length > 0) {
     info.push(
       `Set git to use this token for ${list(result.added)}${file === null ? "" : `, in ${file}`}. ` +
-        `Undo it with \`${SETUP_GIT_COMMAND} --remove\`; skip it next time with --no-setup-git.`
+        `Undo it with \`${SETUP_GIT_COMMAND} --remove\`; skip it next time with ${SKIP_FLAG}.`
     );
   }
   return { info, warn: result.hosts.filter((h) => !h.configured).map(notSetUpLine) };

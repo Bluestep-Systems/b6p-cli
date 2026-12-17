@@ -21,6 +21,8 @@ import {
 import { HELPER_DIAGNOSTIC, isGitCredentialHelperArgv, runGitCredentialHelper } from "../src/gitCredentialHelper";
 import { nodeGuardExitCode } from "../src/nodeGuard";
 import {
+  B6P_NOT_ON_PATH,
+  b6pOnPath,
   cloneHint,
   describeAutoSetup,
   describeGitSetupError,
@@ -304,6 +306,7 @@ function auto(over: Partial<GitSetupAuto> = {}) {
   const a: GitSetupAuto = {
     skip: false,
     status: async () => status(),
+    b6pOnPath: () => true,
     setup: async () => {
       calls.setup += 1;
       return { result: setupResult(), file: "/home/ada/.gitconfig" };
@@ -355,10 +358,35 @@ test("a setup that fails never fails the sign-in: a warning and the hint", async
     },
   });
   assert.deepEqual(await autoGitSetup(a), { configured: false, hint: OFFER_HINT, added: [] });
+  // Core's words, then the command to run: never "run the command again", which here would be the sign-in.
   assert.deepEqual(calls.warn, [
-    "git was not set up to use this token: git 2.30.0 is older than 2.42.0, which this needs. Update git, then run the command again.",
+    "git was not set up to use this token: git 2.30.0 is older than 2.42.0, which this needs.",
   ]);
   assert.deepEqual(calls.info, [OFFER_HINT]);
+});
+
+test("with no b6p on the PATH git is left alone, and a warning says why and what to do", async () => {
+  const { a, calls } = auto({ b6pOnPath: () => false });
+  assert.deepEqual(await autoGitSetup(a), { configured: false, hint: B6P_NOT_ON_PATH, added: [] });
+  assert.equal(calls.setup, 0, "nothing is written: git could not run the helper, and its old ones would be off");
+  assert.deepEqual(calls.warn, [B6P_NOT_ON_PATH]);
+  assert.match(B6P_NOT_ON_PATH, /no `b6p` on your PATH .+ then run `b6p auth setup-git`\./);
+});
+
+test("b6pOnPath: a file named b6p in a PATH folder; .exe, .cmd and .bat too on Windows; nothing is run", () => {
+  const files =
+    (...present: string[]) =>
+    (file: string) =>
+      present.includes(file);
+  assert.equal(b6pOnPath("/usr/bin:/home/ada/.npm/bin", "linux", files("/home/ada/.npm/bin/b6p")), true);
+  assert.equal(b6pOnPath("/usr/bin::/opt", "linux", files("/home/ada/Downloads/b6p")), false);
+  assert.equal(b6pOnPath("/usr/bin", "linux", files("/usr/bin/b6p.exe")), false);
+  assert.equal(b6pOnPath(undefined, "linux", files("/b6p")), false);
+  assert.equal(b6pOnPath("", "darwin", files("b6p")), false, "an empty PATH entry is not the current folder");
+  const win = 'C:\\Windows;"C:\\Program Files\\b6p";C:\\npm';
+  assert.equal(b6pOnPath(win, "win32", files("C:\\Program Files\\b6p\\b6p.exe")), true);
+  assert.equal(b6pOnPath(win, "win32", files("C:\\npm\\b6p.cmd")), true);
+  assert.equal(b6pOnPath(win, "win32", files("C:\\Users\\ada\\Downloads\\b6p-windows-x64.exe")), false);
 });
 
 test("nothing is done or said when git is set up, there is no host, or git cannot be checked", async () => {
@@ -558,7 +586,7 @@ test("e2e: with a git older than the floor, setup-git fails saying so and status
 test("e2e: auth set sets git up by itself, without a question, and says so in one line", posixOnly, async () => {
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "b6p-cli-gitcred-auto-"));
   try {
-    const env = isolatedEnv(fresh);
+    const env = isolatedEnv(fresh, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` });
     const r = spawnSync(process.execPath, [CLI, "auth", "set"], { input: `${TOKEN}\n`, encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
     assert.match(
@@ -590,7 +618,7 @@ test("e2e: auth set --json names the hosts it set git up for", posixOnly, () => 
     const r = spawnSync(process.execPath, [CLI, "--json", "auth", "set"], {
       input: `${TOKEN}\n`,
       encoding: "utf8",
-      env: isolatedEnv(fresh),
+      env: isolatedEnv(fresh, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` }),
     });
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(JSON.parse(r.stdout), {
