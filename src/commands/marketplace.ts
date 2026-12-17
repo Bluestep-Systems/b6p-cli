@@ -338,7 +338,7 @@ export function registerMarketplaceCommands(program: Command): void {
   market
     .command("retry <name> <id>")
     .description(
-      "Apply a BEHIND rollout's left-behind organizations again, as the original pusher (needs registry:push and a true-super user). Asks you to type the repository name, or pass --yes. --wait follows the retry to the end, as push-status --wait does"
+      "Apply a BEHIND rollout's left-behind organizations again, acting as you (needs registry:push and a true-super user). Asks you to type the repository name, or pass --yes. --wait follows the retry to the end, as push-status --wait does"
     )
     .option("--wait", "Poll until the retried rollout is over; exit 0 only when every organization applied")
     .option(
@@ -367,7 +367,7 @@ export function registerMarketplaceCommands(program: Command): void {
               const left = before.counts.BEHIND;
               const warning =
                 `This applies rollout ${id} of ${name} again in ${left} organization${left === 1 ? "" : "s"} left behind, ` +
-                `acting as the user who pushed it, and records you as the one who retried.`;
+                `acting as you, and records you as the one who retried.`;
               if (
                 !(await confirmByTyping(ctx, {
                   warning,
