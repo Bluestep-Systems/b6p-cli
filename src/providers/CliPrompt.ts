@@ -84,6 +84,11 @@ export class CliPrompt implements Prompt {
    * @lastreviewed null
    */
   private waiter: { query: string; resolve: (line: string) => void; reject: (error: Error) => void } | null = null;
+  /**
+   * Interfaces closed on purpose by {@link discardRL}: their `close` is not stdin ending.
+   * @lastreviewed null
+   */
+  private readonly discarded = new WeakSet<readline.Interface>();
 
   constructor(opts: { autoYes?: boolean; json?: boolean; input?: InputStream; output?: Writable } = {}) {
     this.autoYes = opts.autoYes ?? false;
@@ -152,6 +157,9 @@ export class CliPrompt implements Prompt {
         this.discardRL();
       });
       rl.once("close", () => {
+        if (this.discarded.has(rl)) {
+          return;
+        }
         this.stdinExhausted = true;
         if (this.rl === rl) {
           this.rl = null;
@@ -175,13 +183,18 @@ export class CliPrompt implements Prompt {
    * Close and forget the current interface **without** treating it as stdin
    * ending - used by the masked read, which deliberately tears the interface
    * down so it can drive raw mode itself.
+   *
+   * The interface is marked, never stripped of its `close` listeners: one of them is readline's own, which takes
+   * its `keypress` listener off stdin. With that one removed the closed interface stayed attached and echoed every
+   * key of the next prompt beside the new interface ("yyeess" at the git question after `auth login`'s Enter
+   * prompt).
    * @lastreviewed null
    */
   private discardRL(): void {
     const rl = this.rl;
     this.rl = null;
     if (rl) {
-      rl.removeAllListeners("close");
+      this.discarded.add(rl);
       rl.close();
     }
   }

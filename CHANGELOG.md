@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`b6p auth login` no longer shows every key twice at the git question.** After "Press Enter to open … in your
+  browser...", the question that follows ("Set up git to use this token…") echoed each typed key twice ("yyeess"), on
+  every system. The Enter prompt's reader was closed without its own cleanup and stayed attached to the terminal
+  beside the next prompt's reader. Since 1.8.0.
+
 ## [1.14.0] — 2026-12-16
 
 Needs b6p-core 1.14.0.
