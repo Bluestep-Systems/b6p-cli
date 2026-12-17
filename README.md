@@ -199,6 +199,14 @@ host after b6p's (in a repository's own config, say), setup says which and what 
 changes nothing; after a first script pull from another tenant, run it again to add that tenant. `b6p auth
 status` says whether git is set up, and a `kb pull` or `script pull` prints a one-line hint when it is not.
 
+If another helper already answers BlueStep sites for you (a global `store` or a keychain, say), setup does not cut
+it off. It sets git up for the gateway and the tenants you have pulled from, holds back the `*.bluestep.net` row (the
+sites under it), and lists what git asks for those sites now, including any conditional include
+(`includeif.<condition>.path`) whose file may add a helper. In a terminal it then asks whether b6p should answer for
+them instead: yes means git asks b6p, not the listed helpers, for those sites, and a BlueStep site b6p does not answer
+for gets no credential from them any more. No, `--yes` and `--json` never replace anything; run `b6p auth setup-git`
+again and answer yes to replace them later.
+
 A plain `git push` to a script's draft lands the commit but does not build or publish it: that still takes
 `b6p script push`. git asks `b6p` by name, so `b6p` must be on the `PATH` git sees. Needs git 2.27 or later
 (2.42 or later for setup). `b6p auth git-credential` is the command git runs; it is not for typing.

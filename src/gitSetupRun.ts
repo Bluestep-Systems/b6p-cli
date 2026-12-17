@@ -1,12 +1,20 @@
-import { Err, gitConfigRunner, type GitCredentialSetupStatus } from "@bluestep-systems/b6p-core";
+import {
+  Err,
+  gitConfigRunner,
+  type GitCredentialHeldBack,
+  type GitCredentialSetupResult,
+  type GitCredentialSetupStatus,
+} from "@bluestep-systems/b6p-core";
 import { withCore, type CliContext } from "./context";
 import {
+  REPLACE_QUESTION,
   SETUP_GIT_COMMAND,
   cloneHint,
   describeGitSetupError,
   describeNoHosts,
   describeRemoval,
   describeSetup,
+  keptHelpersLines,
   statusHint,
   type GitSetupLines,
 } from "./gitSetup";
@@ -59,13 +67,61 @@ export async function runSetupGit(ctx: CliContext): Promise<void> {
       });
       return;
     }
-    const result = await ctx.core.gitCredential.setupGit({ cwd });
+    const first = await ctx.core.gitCredential.setupGit({ cwd });
     // The file setup wrote, as git itself reports it; core's result names the hosts but not the file.
-    const file = result.added.length > 0 ? await gitConfigRunner().globalFile() : null;
+    const fileOf = async (r: GitCredentialSetupResult): Promise<string | null> =>
+      r.added.length > 0 ? await gitConfigRunner().globalFile() : null;
     ctx.spinner.stop();
-    say(ctx, describeSetup(result, file));
-    ctx.emitJson({ ...result, file });
+    say(ctx, describeSetup(first, await fileOf(first)));
+    const result = await settleHeldBack({
+      first,
+      interactive: process.stdin.isTTY === true && !ctx.globalOpts.yes && !ctx.globalOpts.json,
+      confirm: (message, options) => ctx.prompt.confirm(message, options),
+      info: (message) => ctx.prompt.info(message),
+      replace: async () => {
+        const again = await ctx.core.gitCredential.setupGit({ cwd, replaceSiteHelpers: true });
+        say(ctx, describeSetup(again, await fileOf(again)));
+        return again;
+      },
+    });
+    ctx.emitJson({ ...result, file: await fileOf(result) });
   });
+}
+
+/**
+ * What {@link settleHeldBack} needs, injectable for tests.
+ * @lastreviewed null
+ */
+export interface HeldBackSettle {
+  /** The result of the first setup, whose `heldBack` was already reported. */
+  first: GitCredentialSetupResult;
+  /** Whether a person can answer a question: stdin is a TTY, and neither `--yes` nor `--json` was given. */
+  interactive: boolean;
+  confirm(message: string, options: string[]): Promise<string | undefined>;
+  info(message: string): void;
+  /** Set up again with `replaceSiteHelpers: true`, and say its result. */
+  replace(): Promise<GitCredentialSetupResult>;
+}
+
+/**
+ * When setup held back a BlueStep site's row (another helper answers for it), ask whether b6p should take it over.
+ * Yes sets up again, replacing; no, `--yes`, `--json` and a terminal nobody is at all keep the other helpers and say
+ * how to replace them later. `--yes` never replaces. Returns the result that stands.
+ * @lastreviewed null
+ */
+export async function settleHeldBack(settle: HeldBackSettle): Promise<GitCredentialSetupResult> {
+  const held: readonly GitCredentialHeldBack[] = settle.first.heldBack;
+  if (held.length === 0) {
+    return settle.first;
+  }
+  // The default is the first option: leaving helpers alone is the safe answer.
+  if (settle.interactive && (await settle.confirm(REPLACE_QUESTION, ["No", "Yes"])) === "Yes") {
+    return settle.replace();
+  }
+  for (const line of keptHelpersLines(held)) {
+    settle.info(line);
+  }
+  return settle.first;
 }
 
 /**

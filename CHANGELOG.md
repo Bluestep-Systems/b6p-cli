@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Needs b6p-core 1.15.0.
 
+### Changed
+
+- **`b6p auth setup-git` asks before replacing a helper that answers BlueStep sites** (ClickUp 1k5g91bw241,
+  b6p-core's `heldBack` and `replaceSiteHelpers`). When another helper answers them, the `*.bluestep.net` row is held
+  back and reported with what git asks now; in a terminal it asks whether b6p should answer instead and, on yes, sets
+  up again replacing. No, `--yes`, `--json` and a non-terminal never replace and say how to later. `--json` carries
+  `heldBack`.
+
 ### Fixed
 
 - **`b6p marketplace push-status` and `retry` read a rollout the gateway recovered after a restart** (ClickUp

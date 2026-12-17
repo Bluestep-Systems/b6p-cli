@@ -1,5 +1,6 @@
 import type {
   GitCredentialConfigEntry,
+  GitCredentialHeldBack,
   GitCredentialHostStatus,
   GitCredentialKeptReset,
   GitCredentialRemoveResult,
@@ -102,14 +103,16 @@ export function describeSetup(result: GitCredentialSetupResult, file: string | n
         : `Already set up: ${list(result.alreadyConfigured)}.`
     );
   }
+  const heldHosts = new Set(result.heldBack.map((h) => h.host));
   for (const host of result.hosts) {
-    if (!host.configured) {
+    if (!host.configured && !heldHosts.has(host.host)) {
       warn.push(notSetUpLine(host));
     }
   }
   for (const kept of result.keptResets) {
     info.push(keptResetLine(kept));
   }
+  info.push(...describeHeldBack(result.heldBack));
   const allSet = result.hosts.every((h) => h.configured);
   if (allSet && result.otherHelpers.length > 0) {
     info.push(
@@ -206,4 +209,55 @@ export function describeGitSetupError(message: string): string {
     return `${message} Install git, then run the command again.`;
   }
   return message;
+}
+
+/**
+ * What git asks for one held-back row now, in plain words. A helper is named as is; a conditional include's key
+ * (`includeif.<condition>.path`) is named as the include whose file may add one.
+ * @lastreviewed null
+ */
+function askedNow(held: GitCredentialHeldBack): string {
+  const includes = held.helpers.filter((h) => /^includeif\./i.test(h));
+  const helpers = held.helpers.filter((h) => !/^includeif\./i.test(h));
+  const parts: string[] = [];
+  if (helpers.length > 0) {
+    parts.push(quoted(helpers));
+  }
+  if (includes.length > 0) {
+    parts.push(
+      `whatever the file named by ${quoted(includes)} adds where its condition holds (a conditional include in your git config)`
+    );
+  }
+  return `git currently asks these for ${held.host}: ${parts.join(", and ")}.`;
+}
+
+/** The command that replaces those helpers, which is the same setup command answered yes. */
+const REPLACE_HINT = `To replace them later, run \`${SETUP_GIT_COMMAND}\` again and answer yes.`;
+
+/**
+ * The report of what setup held back: sites whose helper b6p would cut off by answering for them. Empty when nothing
+ * was held back.
+ * @lastreviewed null
+ */
+export function describeHeldBack(heldBack: readonly GitCredentialHeldBack[]): string[] {
+  if (heldBack.length === 0) {
+    return [];
+  }
+  return [
+    "Left alone, because another git credential helper already answers for these BlueStep sites:",
+    ...heldBack.map((h) => `  ${askedNow(h)}`),
+  ];
+}
+
+/**
+ * The question to ask before replacing the held-back helpers: what replacing does, then the question.
+ * @lastreviewed null
+ */
+export const REPLACE_QUESTION =
+  "Let b6p answer for these sites instead? Git then asks b6p, and not the helpers listed, for them; a BlueStep " +
+  "site b6p does not answer for (one the gateway does not vouch for) gets no credential from those helpers any more.";
+
+/** What is said when the held-back helpers are kept, by choice or because nobody can be asked. */
+export function keptHelpersLines(heldBack: readonly GitCredentialHeldBack[]): string[] {
+  return heldBack.length === 0 ? [] : ["Those sites keep their helpers.", REPLACE_HINT];
 }
