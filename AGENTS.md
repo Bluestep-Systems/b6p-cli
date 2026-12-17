@@ -179,9 +179,9 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   `GatewayKbPageError` in [src/gatewayErrors.ts](src/gatewayErrors.ts).
 - **`b6p secret` ([src/commands/secret.ts](src/commands/secret.ts)) only words what core's `core.secrets` answers**, and
   never lets a value out except where asked. Rules that are easy to break:
-  - A value enters only through stdin or `CliPrompt`'s masked `inputBox` (`set`), and leaves only through `get`'s
-    stdout (a field under `--json`) and `run`'s child environment. Never in argv, a log line, an error, a `--json`
-    error body or stderr. `set` captures any extra operand, a hidden `--value` and unknown options
+  - A value enters only through stdin or `readHiddenLine` (`set`), and leaves only through `get`'s stdout (a field
+    under `--json`; to a terminal only with `--reveal`, refused before any read otherwise, per ruling 2026-12-16) and
+    `run`'s child environment. Never in argv, a log line, an error, a `--json` error body or stderr. `set` captures any extra operand, a hidden `--value` and unknown options
     (`allowUnknownOption`) so it can refuse them **without quoting them**: commander's own excess-argument and
     unknown-option errors echo what was typed.
   - The tenant is `--host`, else the `secretsHost` setting; core checks the origin before the token is sent. Every verb

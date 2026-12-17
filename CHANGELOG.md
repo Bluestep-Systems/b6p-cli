@@ -17,7 +17,7 @@ Needs b6p-core with `core.secrets` (unreleased).
   never b6p's everyday token: `b6p secret token set` stores it (stdin or a prompt that echoes nothing, never an
   argument; the everyday token is refused), `status` shows its prefix and when it was stored, `forget` drops it. `set` reads the value only from stdin or a one-line prompt that
   echoes nothing (a multi-line paste is refused whole) and refuses one given as an argument without quoting it; `get`
-  prints it to stdout; changing `--readable` or the allowed hosts needs `admin` on the project; `rm` asks you to type the name (`--confirm-delete` skips that, `--yes` alone never deletes).
+  prints it to stdout when piped or redirected, and to a terminal only with `--reveal`; changing `--readable` or the allowed hosts needs `admin` on the project; `rm` asks you to type the name (`--confirm-delete` skips that, `--yes` alone never deletes).
   Text from the tenant is printed without control characters, and an error is scrubbed of the value just sent.
 - **`b6p secret run <name>... -- <command>`** (or `--project <p>`) runs a command with secrets as its environment
   variables only, after listing their names on stderr and refusing any name that is not an environment variable name,

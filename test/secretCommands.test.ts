@@ -663,3 +663,41 @@ test("only project admin changes --readable / --allowed-host; write alone sets v
   assert.deepEqual(stored?.allowedHosts, ["api.vendor.com"]);
   assert.equal(stored?.value, VALUE);
 });
+
+test("get refuses a terminal without --reveal, reading nothing; --reveal prints; piped needs no flag", async () => {
+  tenant.putSecret("default", "API_KEY", VALUE);
+  const piped = await b6p(["secret", "get", "API_KEY"]);
+  assert.equal(piped.code, 0, piped.stderr);
+  assert.equal(piped.stdout, VALUE, "piped: the value exactly, no flag needed");
+  if (!HAS_PTY) {
+    return;
+  }
+  const inPty = async (args: string[]): Promise<{ code: number | null; out: string }> => {
+    const q = (a: string): string => `'${a.replace(/'/g, "'\\''")}'`;
+    const pty = spawn(SCRIPT, ["-qec", [process.execPath, CLI, ...args].map(q).join(" "), "/dev/null"], {
+      env: isolatedEnv(home),
+    });
+    let out = "";
+    pty.stdout.on("data", (d: Buffer) => (out += d.toString()));
+    pty.stdin.end();
+    const code = await new Promise<number | null>((res) => pty.on("close", res));
+    return { code, out };
+  };
+  for (const args of [
+    ["secret", "get", "API_KEY"],
+    ["--json", "secret", "get", "API_KEY"],
+  ]) {
+    tenant.requests.length = 0;
+    const refused = await inPty(args);
+    assert.equal(refused.code, 1, args.join(" "));
+    assert.match(refused.out, /Not printing a secret to a terminal/);
+    assert.match(refused.out, /b6p secret run API_KEY -- <command>/);
+    assert.match(refused.out, /--reveal/);
+    assert.ok(!refused.out.includes(VALUE));
+    assert.equal(valueReads(), 0, "nothing was read (no audited read)");
+  }
+  const revealed = await inPty(["secret", "get", "API_KEY", "--reveal"]);
+  assert.equal(revealed.code, 0, revealed.out);
+  assert.ok(revealed.out.includes(VALUE));
+  assert.match(revealed.out, /b6p secret run API_KEY -- <command>/);
+});

@@ -485,14 +485,26 @@ export function registerSecretCommands(program: Command): void {
   secret
     .command("get <name>")
     .description(
-      "Print a secret's value to stdout ([<project>/]<name>; read on its project; audited). Prefer `b6p secret run`, which keeps it out of output"
+      "Print a secret's value to stdout ([<project>/]<name>; read on its project; audited). Piped or redirected it " +
+        "prints as is; to a terminal only with --reveal. Prefer `b6p secret run`, which keeps it out of output"
     )
+    .option("--reveal", "Print the value even though stdout is a terminal (where it stays on screen and in scrollback)")
     .option("--host <url>", HOST_HELP)
-    .action(async (ref: string, opts: { host?: string }) => {
+    .action(async (ref: string, opts: { reveal?: boolean; host?: string }) => {
       await withCoreRenewing(
         globals(),
-        (ctx) =>
-          runSecrets(ctx, "get", opts.host, async (tenant) => {
+        async (ctx) => {
+          // Ruling 2026-12-16: never onto a terminal unasked, so people and agents reach for `run`. Refused before
+          // anything is read, so no audited read happens either.
+          if (process.stdout.isTTY === true && opts.reveal !== true) {
+            ctx.fail(
+              "Not printing a secret to a terminal, where it stays on screen and in scrollback. To hand it to a " +
+                `command, use \`b6p secret run ${shown(ref)} -- <command>\`; to print it anyway, add --reveal. ` +
+                "Piped or redirected, `get` prints it without --reveal. Nothing was read."
+            );
+            return;
+          }
+          await runSecrets(ctx, "get", opts.host, async (tenant) => {
             const address = parseSecretRef(ref);
             const value = await ctx.core.secrets.getValue(tenant, address);
             if (ctx.globalOpts.json) {
@@ -506,7 +518,8 @@ export function registerSecretCommands(program: Command): void {
                 `To hand a secret to a command without printing it, use \`b6p secret run ${shown(ref)} -- <command>\`.`
               );
             }
-          }),
+          });
+        },
         "Reading secret…"
       );
     });
