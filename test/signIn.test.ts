@@ -521,6 +521,38 @@ test("waitForEnter: any line answers it; end of input fails; Ctrl-C cancels", as
   p3.close();
 });
 
+test("on a terminal, the question after waitForEnter shows each key once: the Enter prompt's reader is gone", async () => {
+  // `b6p auth login`: "Press Enter to open …", then the git question. The first interface, closed without
+  // readline's own cleanup, stayed on stdin and echoed every key beside the second one ("yyeess").
+  const input = Object.assign(new PassThrough(), { isTTY: true, isRaw: false, setRawMode: () => undefined });
+  const output = Object.assign(new PassThrough(), { isTTY: true, columns: 80 });
+  let shown = "";
+  output.on("data", (d: Buffer) => (shown += d.toString()));
+  const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
+  const prompt = new CliPrompt({ input, output });
+
+  const entered = prompt.waitForEnter("Press Enter...");
+  await tick();
+  input.write("\r");
+  await entered;
+  prompt.release();
+  assert.equal(input.listenerCount("keypress"), 0, "the closed interface no longer listens to stdin");
+
+  const asked = prompt.confirm("Set up git?", ["Yes", "No"]);
+  await tick();
+  const before = shown.length;
+  for (const key of "yes") {
+    input.write(key);
+    await tick();
+  }
+  assert.equal(input.listenerCount("keypress"), 1, "one reader, the question's");
+  input.write("\r");
+  assert.equal(await asked, "Yes");
+  const typed = shown.slice(before).replace(/\x1b\[[0-9;]*[A-Za-z]/g, "");
+  assert.equal(typed.trim(), "yes");
+  prompt.close();
+});
+
 test("login: Ctrl-C after the approval was stored says signed in anyway and is not a failure", async () => {
   const notices: string[] = [];
   const failures: string[] = [];
