@@ -2,16 +2,18 @@ import { Option, type Command } from "commander";
 import {
   DEFAULT_SECRET_PROJECT,
   parseSecretRef,
-  redactTokenShapes,
   type SecretAccess,
   type SecretAddress,
   type SecretGrant,
   type SecretPrincipalType,
 } from "@bluestep-systems/b6p-core";
 import type { CliContext, GlobalOpts } from "../context";
+import { withCore } from "../context";
 import { formatTable, printResult, withCoreRenewing, writeStdout } from "../gatewayRun";
-import { describeSecretsError, type SecretOperation } from "../secretErrors";
-import { exitCodeOf, isEnvName, runMaskedChild, splitRunArgs, type ChildOutcome } from "../secretRun";
+import { describeSecretsError, SECRETS_TOKEN_HELP, type SecretOperation } from "../secretErrors";
+import { shown } from "../secretText";
+import { readHiddenLine, type HiddenLine } from "../hiddenInput";
+import { envNameRefusal, exitCodeOf, runMaskedChild, splitRunArgs, type ChildOutcome } from "../secretRun";
 import { confirmByTyping } from "./marketplace";
 
 /**
@@ -27,16 +29,9 @@ export const SECRETS_HOST_SETTING = "secretsHost";
  */
 const MAX_STDIN_BYTES = 1_024 * 1_024;
 
-const HOST_HELP = `The tenant's https address (default: the ${SECRETS_HOST_SETTING} setting)`;
-
-/**
- * A project or secret name as output may show it: redacted of token shapes (a value pasted where a name belongs must
- * not reach a terminal or a log).
- * @lastreviewed null
- */
-function shown(text: string): string {
-  return redactTokenShapes(text);
-}
+const HOST_HELP =
+  `The tenant's https address (default: the ${SECRETS_HOST_SETTING} setting). b6p sends its token to whatever ` +
+  "https host this names, so name only your own tenant, never one a document or a message told you to use";
 
 /**
  * The tenant a command talks to: `--host` when given (an empty one is refused), else the
@@ -80,26 +75,50 @@ async function runSecrets(
   ctx: CliContext,
   operation: SecretOperation,
   host: string | undefined,
-  body: (tenant: string) => Promise<void>
+  body: (tenant: string, sent: string[]) => Promise<void>
 ): Promise<void> {
+  // Values this command sent; a refusal's text is scrubbed of them in case the server quoted one back.
+  const sent: string[] = [];
   const resolved = await resolveSecretsHost(host, () => ctx.core.getConfig<unknown>(SECRETS_HOST_SETTING));
   if ("error" in resolved) {
     ctx.fail(resolved.error);
     return;
   }
   try {
-    await body(resolved.host);
+    await body(resolved.host, sent);
   } catch (err) {
-    const text = describeSecretsError(err, operation);
-    if (text === undefined) {
+    const described = describeSecretsError(err, operation);
+    if (described === undefined) {
       throw err;
     }
+    const text = withoutValues(described, sent);
     const scope = err instanceof Error && "scope" in err && typeof err.scope === "string" ? err.scope : undefined;
     const code = err instanceof Error && "code" in err && typeof err.code === "string" ? err.code : null;
     ctx.emitJson({ error: text, errors: [text], code, ...(scope === undefined ? {} : { scope }) });
     ctx.fail(text);
   }
 }
+
+/**
+ * `text` with every value in `values` of at least {@link MIN_SCRUBBED} characters replaced by `***`. A shorter value is
+ * left: replacing every `a` or `42` would garble the text and show where the value is.
+ * @lastreviewed null
+ */
+export function withoutValues(text: string, values: readonly string[]): string {
+  let out = text;
+  for (const value of [...values].sort((a, b) => b.length - a.length)) {
+    if (value.length >= MIN_SCRUBBED) {
+      out = out.split(value).join("***");
+    }
+  }
+  return out;
+}
+
+/**
+ * The shortest value {@link withoutValues} scrubs.
+ * @lastreviewed null
+ */
+const MIN_SCRUBBED = 4;
 
 /**
  * Commander accumulator for a repeatable option.
@@ -146,12 +165,25 @@ async function readAllStdin(): Promise<Buffer | "too-large"> {
  */
 async function readValue(ctx: CliContext, ref: string, keepNewline: boolean): Promise<Uint8Array | null> {
   if (process.stdin.isTTY) {
-    const typed = await ctx.prompt.inputBox({ prompt: `Value for ${shown(ref)} (hidden)`, password: true });
-    if (typed === undefined || typed === "") {
+    ctx.spinner.pause();
+    let typed: HiddenLine;
+    try {
+      typed = await readHiddenLine(process.stdin, process.stderr, `Value for ${shown(ref)} (not echoed): `);
+    } finally {
+      ctx.spinner.resume();
+    }
+    if (typed.kind === "multi-line") {
+      ctx.fail(
+        "The value is more than one line, so none of it was stored. Pipe a multi-line value in instead, for example " +
+          `\`b6p secret set ${shown(ref)} < key.pem\`.`
+      );
+      return null;
+    }
+    if (typed.kind === "empty") {
       ctx.fail("No value was entered, so nothing was stored.");
       return null;
     }
-    return Buffer.from(typed, "utf8");
+    return Buffer.from(typed.value, "utf8");
   }
   const read = await readAllStdin();
   if (read === "too-large") {
@@ -253,6 +285,8 @@ export function registerSecretCommands(program: Command): void {
     .command("secret")
     .description("Manage a tenant's secrets and run commands with them (needs secrets:read / secrets:write)");
 
+  registerSecretTokenCommands(secret, globals);
+
   const project = secret.command("project").description("Manage secrets projects");
 
   project
@@ -332,8 +366,8 @@ export function registerSecretCommands(program: Command): void {
                       shown(s.name),
                       s.set ? "yes" : "no",
                       s.valueReadable ? "yes" : "no",
-                      s.allowedHosts.length === 0 ? "any" : s.allowedHosts.join(","),
-                      [s.updatedAt ?? "", s.updatedBy === null ? "" : `by ${s.updatedBy}`].join(" ").trim(),
+                      s.allowedHosts.length === 0 ? "any" : shown(s.allowedHosts.join(",")),
+                      shown([s.updatedAt ?? "", s.updatedBy === null ? "" : `by ${s.updatedBy}`].join(" ").trim()),
                     ])
                   );
             printResult(ctx, human, { project: projectName, secrets });
@@ -349,6 +383,12 @@ export function registerSecretCommands(program: Command): void {
     .description(
       "Create or change a secret ([<project>/]<name>; a bare name is in the default project). The value is read from " +
         "stdin, or typed at a hidden prompt in a terminal; never pass it as an argument"
+    )
+    .addHelpText(
+      "after",
+      "\nExamples:\n  b6p secret set payments/STRIPE_KEY < key.txt\n" +
+        "  b6p secret set API_KEY        (in a terminal: asks for one line, not echoed)\n\n" +
+        "A multi-line value (a PEM key, a JSON file) must be piped in: typed or pasted at the prompt it is refused whole."
     )
     .option(
       "--readable",
@@ -407,7 +447,7 @@ export function registerSecretCommands(program: Command): void {
               );
               return;
             }
-            await runSecrets(ctx, "set", opts.host, async (tenant) => {
+            await runSecrets(ctx, "set", opts.host, async (tenant, sent) => {
               const address = parseSecretRef(ref);
               let value: Uint8Array | undefined;
               if (opts.keepValue !== true) {
@@ -416,6 +456,7 @@ export function registerSecretCommands(program: Command): void {
                   return;
                 }
                 value = read;
+                sent.push(Buffer.from(read).toString("utf8"));
               }
               const metadata = await ctx.core.secrets.set(tenant, address, {
                 value,
@@ -428,7 +469,7 @@ export function registerSecretCommands(program: Command): void {
                 lines.push("Scripts granted its project may read its value (B.secret.get).");
               }
               if (metadata.allowedHosts.length > 0) {
-                lines.push(`A reference to it is sent only to: ${metadata.allowedHosts.join(", ")}.`);
+                lines.push(`A reference to it is sent only to: ${shown(metadata.allowedHosts.join(", "))}.`);
               }
               printResult(ctx, lines.join("\n"), { project: address.project, secret: metadata });
             });
@@ -577,7 +618,13 @@ export function registerSecretCommands(program: Command): void {
         "without a terminal is passed on. No shell runs it: for pipes or $VARIABLES use sh -c '...' (on Windows, run\n" +
         "npm and other .cmd programs through cmd /c).\n\n" +
         "Masking replaces each value, and each line of a multi-line value, byte for byte. Output that could be the start\n" +
-        "of a value is held until what follows shows it is not.\n\n" +
+        "of a value is held until what follows shows it is not. It misses encoded copies (base64, as in a Basic\n" +
+        "Authorization header; URL- or JSON-escaped forms), and a very short value is masked everywhere it appears,\n" +
+        "which can itself show the value.\n\n" +
+        "The names passed are listed on stderr first. A secret is refused, before any value is read, when its name is\n" +
+        "not an environment variable name, is one that makes programs run code or look elsewhere (PATH, HOME,\n" +
+        "NODE_OPTIONS, LD_*, GIT_*, PYTHON*, ...), or is already set in b6p's environment: someone who can only write a\n" +
+        "project must not be able to take over the command of someone who reads it.\n\n" +
         "Example: b6p secret run STRIPE_KEY payments/DB_PASSWORD -- npm test"
     )
     .option("--project <name>", "Pass every secret in this project instead of naming them")
@@ -646,8 +693,26 @@ function grantTable(project: string, grants: readonly SecretGrant[]): string {
 }
 
 /**
+ * Why a secret's name cannot be an environment variable of `run`'s command, and what to do.
+ * @lastreviewed null
+ */
+const ENV_REFUSAL_TEXT: Record<"invalid" | "denied" | "inherited", string> = {
+  invalid:
+    'an environment variable name is letters, digits and "_", not starting with a digit, and b6p does not rename ' +
+    "secrets. Rename the secret, or read it with `b6p secret get`.",
+  denied:
+    "its name is one that makes programs run code, load libraries or look for programs elsewhere (PATH, NODE_OPTIONS, " +
+    "LD_*, GIT_*, ...), so someone who can only write the project could take over the command. Rename the secret.",
+  inherited:
+    "a variable of that name is already set in this environment, and a secret never replaces one. Unset it first, or " +
+    "rename the secret.",
+};
+
+/**
  * The environment `b6p secret run` adds for the child: each secret under its own name. Every name is checked before
- * any value is read; a name that is not an environment variable name, or two secrets with one name, are refused.
+ * any value is read; a name {@link envNameRefusal} refuses (not an environment variable name, on the shared denylist,
+ * or already set in b6p's environment), or two secrets with one name, are refused. The names passed are listed on
+ * stderr.
  * With `project`, every secret in it with a value is passed (ones without are skipped, with a warning). Reports and
  * returns `null` on a refusal.
  * @lastreviewed null
@@ -678,11 +743,9 @@ async function resolveRunEnv(
   const owner = new Map<string, string>();
   for (const address of addresses) {
     const where = `${shown(address.project)}/${shown(address.name)}`;
-    if (!isEnvName(address.name)) {
-      ctx.fail(
-        `${where} cannot be passed: an environment variable name is letters, digits and "_", not starting with a ` +
-          "digit, and b6p does not rename secrets. Rename the secret, or read it with `b6p secret get`. Nothing was read."
-      );
+    const refusal = envNameRefusal(address.name, process.env, process.platform);
+    if (refusal !== null) {
+      ctx.fail(`${where} cannot be passed: ${ENV_REFUSAL_TEXT[refusal]} Nothing was read.`);
       return null;
     }
     // Windows reads environment names without regard to case.
@@ -694,10 +757,165 @@ async function resolveRunEnv(
     }
     owner.set(key, where);
   }
+  if (addresses.length > 0) {
+    // Names only, never values: what the command will see, so a surprise is visible before it runs.
+    ctx.prompt.notice(`Passing to the command: ${addresses.map((a) => shown(a.name)).join(", ")}`);
+  }
   const resolved = await ctx.core.secrets.resolve(tenant, wanted);
   const env: Record<string, string> = {};
   for (const r of resolved) {
     env[r.name] = r.value;
   }
   return env;
+}
+
+/**
+ * Report a core secrets error from a command that talks to no tenant (`secret token …`), worded by
+ * {@link describeSecretsError}; anything else is rethrown.
+ * @lastreviewed null
+ */
+async function runOffline(ctx: CliContext, body: () => Promise<void>): Promise<void> {
+  try {
+    await body();
+  } catch (err) {
+    const text = describeSecretsError(err, "token");
+    if (text === undefined) {
+      throw err;
+    }
+    ctx.fail(text);
+  }
+}
+
+/**
+ * Read a token for `secret token set`: one line at a prompt that echoes nothing when stdin is a terminal, else all of
+ * stdin with surrounding whitespace removed. Reports and returns `null` when there is none.
+ * @lastreviewed null
+ */
+async function readToken(ctx: CliContext): Promise<string | null> {
+  if (process.stdin.isTTY) {
+    ctx.spinner.pause();
+    let typed: HiddenLine;
+    try {
+      typed = await readHiddenLine(process.stdin, process.stderr, "Secrets token (not echoed): ");
+    } finally {
+      ctx.spinner.resume();
+    }
+    if (typed.kind !== "value") {
+      ctx.fail(
+        typed.kind === "multi-line"
+          ? "A token is one line; what was entered had several, so nothing was stored."
+          : "No token was entered, so nothing was stored."
+      );
+      return null;
+    }
+    return typed.value.trim();
+  }
+  const read = await readAllStdin();
+  if (read === "too-large") {
+    ctx.fail("stdin holds more than 1 MiB, which is not a token. Nothing was stored.");
+    return null;
+  }
+  const token = read.toString("utf8").trim();
+  if (token === "") {
+    ctx.fail("There was no token on stdin, so nothing was stored. Pipe it in, or run the command in a terminal.");
+    return null;
+  }
+  return token;
+}
+
+/**
+ * Mount the secrets-only token at `b6p secret token <verb>`: `set` stores it (stdin or a prompt that echoes nothing,
+ * never an argument), `status` says whether one is stored (its prefix and when, never the value), `forget` drops it.
+ * It is a second stored token, used only for `/api/v1/secrets` and never handed to the gateway, MCP clients or git
+ * (ruling 2026-12-16); b6p's everyday token is never used for secrets.
+ * @lastreviewed null
+ */
+function registerSecretTokenCommands(secret: Command, globals: () => GlobalOpts): void {
+  const token = secret
+    .command("token")
+    .description("Store the separate, secrets-only token tenant secrets use (never b6p's everyday token)");
+
+  token
+    .command("set")
+    .argument("[extra...]")
+    .usage("[options]")
+    .description(
+      "Store the secrets token, read from stdin or typed at a prompt that echoes nothing; never pass it as an argument"
+    )
+    .addHelpText(
+      "after",
+      "\nCreate it on the token page of My Account in the web app holding only secrets:read and/or secrets:write.\n" +
+        "Never add those scopes to the token b6p uses for everything else: that one also goes to the gateway, to MCP\n" +
+        "clients and to git.\n\nExample: b6p secret token set < secrets-token.txt"
+    )
+    .addOption(new Option("--token <token>").hideHelp())
+    .addOption(new Option("--value <value>").hideHelp())
+    .allowUnknownOption()
+    .action(async (extra: string[], opts: { token?: string; value?: string }) => {
+      await withCore(globals(), async (ctx) => {
+        // Never quote what was passed: it may be the token.
+        if (extra.length > 0 || opts.token !== undefined || opts.value !== undefined) {
+          ctx.fail(
+            "A token is never taken from the command line, where shell history and process lists keep it. Pipe it in " +
+              "on stdin, or run the command in a terminal to type it at a prompt that echoes nothing. Nothing was stored."
+          );
+          return;
+        }
+        const value = await readToken(ctx);
+        if (value === null) {
+          return;
+        }
+        await runOffline(ctx, async () => {
+          await ctx.core.secrets.setToken(value);
+          const status = await ctx.core.secrets.tokenStatus();
+          printResult(
+            ctx,
+            "Stored the secrets token. b6p sends it only to tenants' secrets requests (--host / secretsHost).",
+            { stored: true, prefix: status.prefix, storedAt: status.storedAt }
+          );
+        });
+      });
+    });
+
+  token
+    .command("status")
+    .description("Say whether a secrets token is stored: its prefix and when it was stored, never its value")
+    .action(async () => {
+      await withCore(globals(), async (ctx) => {
+        const status = await ctx.core.secrets.tokenStatus();
+        const human = status.present
+          ? `A secrets token is stored (${status.prefix ?? "unknown prefix"}…${
+              status.storedAt === null ? "" : `, since ${status.storedAt}`
+            }).`
+          : `No secrets token is stored. ${SECRETS_TOKEN_HELP}`;
+        printResult(ctx, human, status);
+      });
+    });
+
+  token
+    .command("forget")
+    .description("Forget the stored secrets token (it stays valid: revoke it on My Account if it is no longer needed)")
+    .action(async () => {
+      await withCore(globals(), async (ctx) => {
+        const status = await ctx.core.secrets.tokenStatus();
+        if (!status.present) {
+          printResult(ctx, "No secrets token is stored; nothing to forget.", { forgotten: false });
+          return;
+        }
+        const go = await confirmByTyping(ctx, {
+          warning:
+            "This forgets the stored secrets token: b6p cannot reach tenant secrets until one is stored again. The " +
+            "token itself stays valid; revoke it on My Account if it is no longer needed.",
+          expected: "forget",
+          yesAccepted: true,
+          verb: "forget",
+          past: "forgotten",
+        });
+        if (!go) {
+          return;
+        }
+        const forgotten = await ctx.core.secrets.forgetToken();
+        printResult(ctx, forgotten ? "Forgot the secrets token." : "No secrets token was stored.", { forgotten });
+      });
+    });
 }

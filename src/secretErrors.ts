@@ -1,22 +1,34 @@
-import { Err, redactTokenShapes } from "@bluestep-systems/b6p-core";
+import { Err } from "@bluestep-systems/b6p-core";
+import { shown as shownText } from "./secretText";
 
 /**
  * What a `b6p secret` command was doing, so the "how to go on" text can name the right next step.
  * @lastreviewed null
  */
 export type SecretOperation =
-  "project-list" | "project-create" | "project-rm" | "list" | "set" | "get" | "rm" | "grant" | "grant-list" | "run";
+  | "project-list"
+  | "project-create"
+  | "project-rm"
+  | "list"
+  | "set"
+  | "get"
+  | "rm"
+  | "grant"
+  | "grant-list"
+  | "run"
+  | "token";
 
 /**
- * The scopes a token needs for tenant secrets, as the help and the errors name them.
+ * How a secrets token is made and stored. Tenant secrets take a separate, secrets-only token (ruling 2026-12-16):
+ * never tell anyone to add the secrets scopes to b6p's everyday token, which also goes to the gateway, to MCP clients
+ * (`auth mcp-headers`) and to git (`auth git-credential`).
  * @lastreviewed null
  */
-const SCOPE_HELP =
-  "A token gets these scopes only when they are asked for: `b6p auth login` does not ask for them yet, and " +
-  "`b6p auth token create` cannot add a scope the stored token lacks. Create a token with `secrets:read` " +
-  "(and `secrets:write` to change secrets, projects or grants) on the token page of My Account in the web app, keeping " +
-  "the scopes you use already (such as `mcp` and `kb:read`, since b6p stores one token for everything), then " +
-  "store it with `b6p auth set`.";
+export const SECRETS_TOKEN_HELP =
+  "Create a token on the token page of My Account in the web app holding only `secrets:read` (to read) and/or " +
+  "`secrets:write` (to change secrets, projects or grants), and store it with `b6p secret token set`. Keep it separate: " +
+  "never add these scopes to the token b6p uses for everything else, which also goes to the gateway, to MCP clients " +
+  "and to git.";
 
 /**
  * A project or secret name as an error may show it: redacted of token shapes, since a value pasted in its place must
@@ -24,7 +36,7 @@ const SCOPE_HELP =
  * @lastreviewed null
  */
 function shown(text: string | null): string | null {
-  return text === null ? null : redactTokenShapes(text);
+  return text === null ? null : shownText(text);
 }
 
 /**
@@ -42,6 +54,7 @@ const FORBIDDEN_NEEDS: Record<SecretOperation, "read" | "write" | "admin"> = {
   grant: "admin",
   "grant-list": "admin",
   run: "read",
+  token: "read",
 };
 
 function assertNever(value: never): never {
@@ -68,16 +81,14 @@ export function describeSecretsError(err: unknown, operation: SecretOperation): 
   const ref = project !== null && name !== null ? `${project}/${name}` : (name ?? project);
 
   if (err instanceof Err.SecretsScopeMissingError) {
-    return `${what}\nThe stored token lacks the \`${err.scope}\` scope, which tenant secrets require on every request, whatever else the token holds. ${SCOPE_HELP}`;
+    return `${what}\nThe secrets token lacks the \`${err.scope}\` scope, which tenant secrets require on every request. Create one that holds it (only the secrets scopes) on the token page of My Account and store it with \`b6p secret token set\`; never add these scopes to b6p's everyday token.`;
   }
   if (err instanceof Err.SecretsAuthError) {
     switch (err.reason) {
-      case "token-missing":
-        return `${what}\nNot signed in. Run \`b6p auth login\`, or store a token with \`b6p auth set\`. For tenant secrets the token also needs \`secrets:read\` / \`secrets:write\`: ${SCOPE_HELP}`;
-      case "token-malformed":
-        return `${what}\nRun \`b6p auth login\`, or \`b6p auth set\` and paste the whole token, prefix included.`;
+      case "secrets-token-missing":
+        return `${what}\nNo secrets token is stored (tenant secrets never use b6p's everyday token). ${SECRETS_TOKEN_HELP}`;
       case "token-invalid":
-        return `${what}\nThe tenant did not accept the stored token: it is expired, revoked or unknown there. Sign in again with \`b6p auth login\`, or store a new token with \`b6p auth set\`, then retry.`;
+        return `${what}\nThe tenant did not accept the secrets token: it is expired, revoked or unknown there. ${SECRETS_TOKEN_HELP}`;
       default:
         return assertNever(err.reason);
     }

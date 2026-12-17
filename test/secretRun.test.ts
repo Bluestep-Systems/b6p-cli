@@ -6,6 +6,8 @@ import { PassThrough } from "node:stream";
 import { Err } from "@bluestep-systems/b6p-core";
 import {
   SecretMasker,
+  decideTerminalDelivery,
+  envNameRefusal,
   exitCodeOf,
   isEnvName,
   maskNeedles,
@@ -13,7 +15,10 @@ import {
   signalPlan,
   splitRunArgs,
 } from "../src/secretRun";
-import { planGrant, resolveSecretsHost, stripOneNewline } from "../src/commands/secret";
+import { planGrant, resolveSecretsHost, stripOneNewline, withoutValues } from "../src/commands/secret";
+import { shown } from "../src/secretText";
+import { readHiddenLine, type RawInput } from "../src/hiddenInput";
+import { PromptCancelledError } from "../src/providers/CliPrompt";
 import { describeSecretsError } from "../src/secretErrors";
 
 function maskAll(values: string[], chunks: string[]): string {
@@ -160,8 +165,14 @@ test("describeSecretsError: core's message first, then the way out; undefined fo
   const text = describeSecretsError(scope, "get") ?? "";
   assert.ok(text.startsWith("GET x: no scope\n"));
   assert.match(text, /`secrets:read`/);
-  assert.match(text, /b6p auth set/);
-  assert.match(text, /`b6p auth login` does not ask for them yet/);
+  assert.match(text, /The secrets token lacks the `secrets:read` scope/);
+  assert.match(text, /b6p secret token set/);
+  assert.doesNotMatch(text, /b6p auth set|b6p auth login/, "never points at the everyday token");
+
+  const missing = new Err.SecretsAuthError("GET x: no token", "secrets-token-missing");
+  const missingText = describeSecretsError(missing, "list") ?? "";
+  assert.match(missingText, /holding only `secrets:read`/);
+  assert.match(missingText, /never add these scopes to the token b6p uses for everything else/);
 
   const forbidden = new Err.SecretsForbiddenError("PUT y", { project: "payments", secretName: "K" });
   assert.match(describeSecretsError(forbidden, "set") ?? "", /needs write access on project payments/);
@@ -192,4 +203,126 @@ test("signalPlan: a terminal's Ctrl-C is not forwarded (the child has it already
   const windows = signalPlan("win32", true);
   assert.equal(windows.get("SIGINT"), "ignore");
   assert.equal(windows.has("SIGHUP"), false);
+});
+
+test("decideTerminalDelivery: from the terminal's foreground group, never from stdin alone", () => {
+  const base = { platform: "linux" as NodeJS.Platform, stdioTTY: [false, false, false], devTtyOpens: () => false };
+  assert.equal(
+    decideTerminalDelivery({ ...base, psOutput: "  4242  4242\n" }),
+    true,
+    "foreground: the terminal has it"
+  );
+  assert.equal(
+    decideTerminalDelivery({ ...base, stdioTTY: [false, true, true], psOutput: "4242 4242" }),
+    true,
+    "stdin piped in a terminal still gets the terminal's Ctrl-C"
+  );
+  assert.equal(decideTerminalDelivery({ ...base, psOutput: "4300 4242" }), false, "a background job");
+  assert.equal(
+    decideTerminalDelivery({ ...base, stdioTTY: [true, true, true], psOutput: "-1 4242" }),
+    false,
+    "no controlling terminal: ps decides, not the stdio"
+  );
+  assert.equal(decideTerminalDelivery({ ...base, psOutput: null, devTtyOpens: () => true }), true, "no ps: /dev/tty");
+  assert.equal(decideTerminalDelivery({ ...base, psOutput: "garbage" }), false);
+  assert.equal(decideTerminalDelivery({ ...base, psOutput: "garbage", stdioTTY: [false, true, false] }), true);
+  assert.equal(
+    decideTerminalDelivery({ ...base, platform: "win32", psOutput: null, stdioTTY: [false, false, true] }),
+    true
+  );
+  assert.equal(decideTerminalDelivery({ ...base, platform: "win32", psOutput: null }), false);
+});
+
+test("envNameRefusal: invalid names, the shared denylist (any case), and names already set", () => {
+  const env = { API_KEY: "x", Path: "y" };
+  assert.equal(envNameRefusal("api-key", env, "linux"), "invalid");
+  for (const name of [
+    "PATH",
+    "path",
+    "NODE_OPTIONS",
+    "LD_PRELOAD",
+    "DYLD_INSERT_LIBRARIES",
+    "GIT_SSH_COMMAND",
+    "PYTHONSTARTUP",
+    "npm_config_script_shell",
+    "BASH_ENV",
+    "JAVA_TOOL_OPTIONS",
+    "B6P_TOKEN",
+    "HTTPS_PROXY",
+    "KUBECONFIG",
+    "MSBUILDSTARTUPDIRECTORY",
+  ]) {
+    assert.equal(envNameRefusal(name, {}, "linux"), "denied", name);
+  }
+  assert.equal(envNameRefusal("API_KEY", env, "linux"), "inherited");
+  assert.equal(envNameRefusal("api_key", env, "linux"), null, "POSIX names are case-sensitive");
+  assert.equal(envNameRefusal("api_key", env, "win32"), "inherited", "Windows names are not");
+  assert.equal(envNameRefusal("STRIPE_KEY", env, "linux"), null);
+});
+
+test("withoutValues scrubs values of 4 or more characters, longest first", () => {
+  assert.equal(withoutValues("bad 'sk_live_1' and sk_live_12", ["sk_live_1", "sk_live_12"]), "bad '***' and ***");
+  assert.equal(withoutValues("abc a", ["abc", "a"]), "abc a", "short values are left");
+});
+
+test("shown drops every control character and redacts token shapes", () => {
+  assert.equal(shown("a\u001b]52;c;aGk=\u0007b\u009bc\nd\te"), "a]52;c;aGk=bcde");
+  const token = "b6p_t_" + "B".repeat(40);
+  assert.ok(!shown(`x ${token}`).includes(token));
+});
+
+/** A fake terminal: a PassThrough that records raw-mode changes. */
+function fakeTty(): RawInput & PassThrough & { modes: boolean[] } {
+  const input = new PassThrough() as PassThrough & RawInput & { modes: boolean[]; isRaw: boolean };
+  input.modes = [];
+  input.isRaw = false;
+  input.setRawMode = (mode: boolean) => {
+    input.modes.push(mode);
+    input.isRaw = mode;
+    return input;
+  };
+  return input;
+}
+
+async function hidden(chunks: { text: string; afterMs?: number }[]) {
+  const input = fakeTty();
+  const output = new PassThrough();
+  let written = "";
+  output.on("data", (d: Buffer) => (written += d.toString()));
+  const result = readHiddenLine(input, output, "Value: ", 40);
+  for (const chunk of chunks) {
+    await new Promise((r) => setTimeout(r, chunk.afterMs ?? 0));
+    input.write(chunk.text);
+  }
+  try {
+    return { result: await result, written, input };
+  } catch (err) {
+    return { error: err, written, input };
+  }
+}
+
+test("readHiddenLine: one line, echoing nothing, raw mode restored", async () => {
+  const { result, written, input } = await hidden([{ text: "s3cr" }, { text: "et\u007fT\r" }]);
+  assert.deepEqual(result, { kind: "value", value: "s3creT" });
+  assert.equal(written, "Value: \n", "nothing of the value, not even its length");
+  assert.deepEqual(input.modes, [true, false]);
+});
+
+test("readHiddenLine: CRLF and Ctrl-D end the line; nothing typed is empty", async () => {
+  assert.deepEqual((await hidden([{ text: "v1\r\n" }])).result, { kind: "value", value: "v1" });
+  assert.deepEqual((await hidden([{ text: "v2\u0004" }])).result, { kind: "value", value: "v2" });
+  assert.deepEqual((await hidden([{ text: "\r" }])).result, { kind: "empty" });
+});
+
+test("readHiddenLine: a multi-line paste is refused whole, in one read or several, and its rest is drained", async () => {
+  const one = await hidden([{ text: "-----BEGIN KEY-----\rMIIB\r-----END KEY-----\r" }]);
+  assert.deepEqual(one.result, { kind: "multi-line" });
+  const later = await hidden([{ text: "{\r" }, { text: '  "k": 1\r}\r', afterMs: 10 }]);
+  assert.deepEqual(later.result, { kind: "multi-line" });
+  assert.equal(later.input.readableLength, 0, "nothing left unread for the shell");
+});
+
+test("readHiddenLine: Ctrl-C cancels", async () => {
+  const { error } = await hidden([{ text: "abc\u0003" }]);
+  assert.ok(error instanceof PromptCancelledError);
 });

@@ -191,8 +191,21 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   - `run` ([src/secretRun.ts](src/secretRun.ts)): the command is what follows the raw `--` (`splitRunArgs`, since
     commander drops it); every name is checked as an environment variable name, and for clashes, before any value is
     read (no renaming); no shell; stdio through `SecretMasker` (exact bytes, across chunks, longest value wins, a
-    possible prefix held back); exit code `exitCodeOf` the child's; signals per `signalPlan`: SIGTERM/SIGHUP forwarded, SIGINT forwarded only when stdin is not a TTY (on a TTY the child, in the foreground group, already has it; b6p only keeps a listener so it stays alive). It prevents accidents, not
+    possible prefix held back); exit code `exitCodeOf` the child's; signals per `signalPlan`: SIGTERM/SIGHUP forwarded, SIGINT forwarded only when b6p is not in its terminal's foreground group (there the child already has it; b6p only keeps a listener so it stays alive). It prevents accidents, not
     intent: say so wherever it is described.
+  - `run` refuses, before reading any value, a name `envNameRefusal` refuses (the shared denylist, kept identical to
+    web's, or a variable already set in b6p's environment) and lists the names it passes on stderr. Ctrl-C forwarding
+    is decided by `terminalDeliversSigint` (b6p in its terminal's foreground group, from `ps` by absolute path; never
+    from stdin alone).
+  - `set`'s terminal prompt is `readHiddenLine` ([src/hiddenInput.ts](src/hiddenInput.ts)), not `CliPrompt`: it echoes
+    nothing, refuses a multi-line paste whole and drains the rest of it, so no line is left for the shell.
+  - Text from the tenant is printed through `shown` ([src/secretText.ts](src/secretText.ts): token shapes redacted,
+    every control character dropped); a refusal's text is scrubbed of the value just sent (`withoutValues`).
+  - No help or error may tell users to add `secrets:*` to b6p's everyday token (ruling 2026-12-16): secrets use a
+    separate, secrets-only token, core's (`core.secrets.setToken` / `tokenStatus` / `forgetToken`), managed by
+    `b6p secret token set | status | forget`. `set` reads it as `secret set` reads a value (stdin, or
+    `readHiddenLine`; argv, a hidden `--token`/`--value` and unknown options refused unquoted); `status` never prints
+    it. The CLI never reads either token itself.
   - `rm` goes through `confirmByTyping` with `--confirm-delete` (`--yes` alone never deletes).
 - **A deploy config with an unknown key is refused by name** before anything is pushed
   (`deployConfigKeyProblem` in [src/deployRun.ts](src/deployRun.ts)), at the top level and in each

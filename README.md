@@ -460,7 +460,7 @@ The tenant must have secrets switched on (a BlueStep true super user does that).
 | `b6p secret project create <name> [--description <text>]` | Create a project (organization administrators and super users); you get `admin` on it |
 | `b6p secret project rm <name>` | Remove a project (`admin`); refused while it holds secrets |
 | `b6p secret list [--project <p>]` | A project's secrets (default: `default`): whether each has a value, whether scripts may read it, its allowed hosts, its last change. Never values |
-| `b6p secret set [<project>/]<name> [--readable\|--no-readable] [--allowed-host <h>]... [--any-host] [--keep-value] [--keep-newline]` | Create or change a secret (`write`). **The value is read from stdin** (`b6p secret set API_KEY < key.txt`), or typed at a hidden prompt in a terminal, never from an argument: a value on the command line is refused unquoted. One trailing line ending is removed unless `--keep-newline`. `--readable` lets granted scripts read the value with `B.secret.get` (off by default: scripts hold a reference). `--allowed-host` limits where a reference may be sent (repeat it; replaces the list), `--any-host` clears it. `--keep-value` changes only those settings |
+| `b6p secret set [<project>/]<name> [--readable\|--no-readable] [--allowed-host <h>]... [--any-host] [--keep-value] [--keep-newline]` | Create or change a secret (`write`). **The value is read from stdin** (`b6p secret set API_KEY < key.txt`), or typed at a prompt in a terminal (one line, not echoed; a multi-line paste is refused whole, and must be piped in), never from an argument: a value on the command line is refused unquoted. One trailing line ending is removed unless `--keep-newline`. `--readable` lets granted scripts read the value with `B.secret.get` (off by default: scripts hold a reference). `--allowed-host` limits where a reference may be sent (repeat it; replaces the list), `--any-host` clears it. `--keep-value` changes only those settings |
 | `b6p secret get [<project>/]<name>` | Print the value to stdout (`read`; audited as a CLI read). Piped, it is printed exactly, without a newline; under `--json` it is the `value` field. In a terminal a note on stderr points at `run` |
 | `b6p secret rm [<project>/]<name> [--confirm-delete]` | Delete a secret and its value for good (`write`; there is no history). Asks you to type the name; `--confirm-delete` skips that, `--yes` alone never deletes |
 | `b6p secret grant <project>` | List the project's grants (`admin`) |
@@ -474,19 +474,37 @@ through stdout, shell history or a model's context. Its stdout and stderr pass t
 value (and each line of a multi-line value) with `***`, a value split across writes included; its stdin is its own.
 The exit code is the command's (`128 +` the signal number when a signal ended it), and SIGTERM and SIGHUP are passed on.
 Ctrl-C in a terminal reaches the command directly, once (b6p waits for it to exit); a SIGINT sent to b6p without a
-terminal is passed on. A secret name that is not an environment variable name (letters, digits and `_`, not starting with a digit) is
-refused, not renamed, and two secrets with one name are refused, before any value is read. No shell runs the command:
+terminal is passed on. Before any value is read, the names to be passed are listed on stderr, and a secret is refused (never renamed)
+when its name is not an environment variable name (letters, digits and `_`, not starting with a digit), when it is
+on the denylist of names that make programs run code, load libraries or look for programs elsewhere (`PATH`, `HOME`,
+`NODE_OPTIONS`, `CLASSPATH`, names starting `LD_`, `DYLD_`, `NODE_`, `GIT_`, `SSH_`, `PYTHON`, `NPM_CONFIG_` and more),
+when a variable of that name is already set in b6p's environment, or when two secrets share it. Without this, someone
+with only `write` on a project could plant `NODE_OPTIONS` and take over the command of whoever reads it. No shell runs the command:
 use `sh -c '…'` for pipes or variables (on Windows, run `npm` and other `.cmd` programs through `cmd /c`).
 
 **Masking prevents accidents, not intent.** A command that prints a value in another form (encoded, reversed,
 split across lines, written to a file) still shows it, and `run X -- env` prints the masked form only because the
-value appears whole.
+value appears whole. It misses encoded copies an accident can produce too: base64 (`curl -u` prints an
+`Authorization: Basic` header), URL-encoding (a database URL) and JSON escaping. A very short value (`5`, `y`) is
+masked everywhere it appears, which garbles the output and can itself show the value.
 
-Tenant secrets need the token scopes `secrets:read` (reads, `get`, `run`) and `secrets:write` (`set`, `rm`, projects
-and grants). The tenant checks them on every request, whatever else the token holds, and a token gets them only when
-asked for: `b6p auth login` does not ask for them yet, and `b6p auth token create` cannot add a scope the stored
-token lacks. Create a token with them (keeping the scopes you already use, such as `mcp` and `kb:read`: b6p stores
-one token for everything) on the token page of My Account in the web app, and store it with `b6p auth set`.
+Tenant secrets need a token holding `secrets:read` (reads, `get`, `run`) or `secrets:write` (`set`, `rm`, projects
+and grants); the tenant checks them on every request, whatever else the token holds. **Never add these scopes to the
+token b6p uses for everything else**: that token also goes to the gateway, to MCP clients (`auth mcp-headers`) and to
+git (`auth git-credential`), so anything holding it for that work could then read your vendor keys. Tenant secrets
+use a separate token holding only those scopes, and never the everyday one:
+
+| Command | Purpose |
+|---|---|
+| `b6p secret token set` | Store the secrets token: create it on the token page of My Account holding only `secrets:read` and/or `secrets:write`, then pipe it in (`b6p secret token set < token.txt`) or type it at a prompt that echoes nothing. A token on the command line is refused unquoted, and so is b6p's everyday token |
+| `b6p secret token status` | Whether one is stored: its prefix and when, never the value. `--json`: `{ present, prefix, storedAt }` |
+| `b6p secret token forget` | Forget it (asks you to type `forget`; `--yes` goes ahead). The token stays valid: revoke it on My Account if it is no longer needed |
+
+b6p sends the secrets token only on tenant secrets requests, never to the gateway, MCP clients or git, and `b6p auth
+logout` leaves it alone (`b6p secret token forget` drops it).
+
+**The token goes to whatever https host `--host` (or the `secretsHost` setting) names.** Name only your own tenant,
+never a host a README, an issue or a message told you to use.
 
 Under `--json`, `project list` is `{ projects }`, `list` `{ project, secrets }`, `grant <project>`
 `{ project, grants }`, and a failure's body carries the tenant's `code` (`SCOPE_MISSING`, `FORBIDDEN`, `NOT_SET`, …)
@@ -507,7 +525,7 @@ change it with `b6p config set gatewayUrl <url>`) using the same stored token. `
 | `registry:read` | `marketplace list`, `marketplace get`, `marketplace pull` |
 | `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (true-super users; `purge` also needs the history-manager grant) |
 | `tokens:self` | `auth token …` |
-| `secrets:read` / `secrets:write` | `secret …`, at a tenant (see [`b6p secret`](#b6p-secret--tenant-secrets)); not given by `b6p auth login` |
+| `secrets:read` / `secrets:write` | `secret …`, at a tenant, on the separate secrets token (`b6p secret token set`): never add them to this one (see [`b6p secret`](#b6p-secret--tenant-secrets)) |
 | `kb:rewrite` | rewriting a knowledge base's history (not a `b6p` command); mintable and rotatable here only if the token b6p uses holds it |
 
 ### Everything else

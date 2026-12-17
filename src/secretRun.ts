@@ -1,4 +1,5 @@
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import * as fs from "node:fs";
 import * as os from "node:os";
 import type { Readable, Writable } from "node:stream";
 
@@ -216,24 +217,213 @@ export type SignalAction = "forward" | "ignore";
 /**
  * The signals `b6p secret run` handles while its child runs, and what it does with each.
  *
- * The child is started in b6p's own process group (never detached), with b6p's stdin. When that stdin is a terminal,
- * the child is in the terminal's foreground process group, so the terminal already delivers Ctrl-C's SIGINT to it:
- * forwarding it as well would make the child see two. SIGINT is then only ignored by b6p. Without a terminal, a SIGINT
- * was sent to b6p alone (by `kill`, a CI runner, a parent process), so it is forwarded. SIGTERM and SIGHUP are always
- * forwarded (SIGHUP does not exist on Windows).
+ * The child is started in b6p's own process group (never detached). When b6p is in its controlling terminal's
+ * foreground process group, so is the child, and the terminal delivers Ctrl-C's SIGINT to both: forwarding it as well
+ * would make the child see two. SIGINT is then only ignored by b6p. Otherwise a SIGINT was sent to b6p alone (by
+ * `kill`, a CI runner, a parent process), so it is forwarded. SIGTERM and SIGHUP are always forwarded (SIGHUP does not
+ * exist on Windows).
  * @param platform `process.platform`
- * @param stdinIsTTY Whether b6p's stdin, which the child inherits, is a terminal
+ * @param terminalDeliversSigint Whether a terminal's Ctrl-C reaches the child directly ({@link terminalDeliversSigint})
  * @lastreviewed null
  */
-export function signalPlan(platform: NodeJS.Platform, stdinIsTTY: boolean): ReadonlyMap<NodeJS.Signals, SignalAction> {
+export function signalPlan(
+  platform: NodeJS.Platform,
+  terminalDeliversSigint: boolean
+): ReadonlyMap<NodeJS.Signals, SignalAction> {
   const plan = new Map<NodeJS.Signals, SignalAction>([
-    ["SIGINT", stdinIsTTY ? "ignore" : "forward"],
+    ["SIGINT", terminalDeliversSigint ? "ignore" : "forward"],
     ["SIGTERM", "forward"],
   ]);
   if (platform !== "win32") {
     plan.set("SIGHUP", "forward");
   }
   return plan;
+}
+
+/**
+ * What {@link decideTerminalDelivery} looks at. Each probe is injectable for tests.
+ * @lastreviewed null
+ */
+export interface TerminalProbe {
+  /** `process.platform` @lastreviewed null */
+  platform: NodeJS.Platform;
+  /** Whether each of stdin, stdout and stderr is a terminal @lastreviewed null */
+  stdioTTY: readonly boolean[];
+  /**
+   * `ps -o tpgid= -o pgid= -p <pid>`'s output for b6p, or `null` when it could not be run (POSIX only).
+   * @lastreviewed null
+   */
+  psOutput: string | null;
+  /** Whether `/dev/tty` can be opened, i.e. b6p has a controlling terminal (POSIX only) @lastreviewed null */
+  devTtyOpens: () => boolean;
+}
+
+/**
+ * Whether Ctrl-C in a terminal reaches b6p's child directly, decided from the controlling terminal, never from stdin
+ * alone (`run … < /dev/null` typed in a terminal still gets the terminal's SIGINT).
+ *
+ * - POSIX, `ps` answered: true exactly when b6p's process group is its terminal's foreground group (`tpgid == pgid`).
+ *   No controlling terminal (`tpgid` -1) or a background job: false.
+ * - POSIX, `ps` unavailable: true when b6p has a controlling terminal (`/dev/tty` opens) or any of its stdio is one.
+ * - Windows: true when any of its stdio is a console (Ctrl-C goes to every process attached to it).
+ * @lastreviewed null
+ */
+export function decideTerminalDelivery(probe: TerminalProbe): boolean {
+  const anyTTY = probe.stdioTTY.some((t) => t);
+  if (probe.platform === "win32") {
+    return anyTTY;
+  }
+  if (probe.psOutput !== null) {
+    const numbers = probe.psOutput.trim().split(/\s+/).map(Number);
+    if (numbers.length === 2 && numbers.every((n) => Number.isInteger(n))) {
+      const [tpgid, pgid] = numbers;
+      return tpgid > 0 && tpgid === pgid;
+    }
+  }
+  return anyTTY || probe.devTtyOpens();
+}
+
+/**
+ * The live {@link TerminalProbe} for this process. `ps` is run by absolute path only (`/bin/ps`, `/usr/bin/ps`),
+ * never looked up on `PATH`.
+ * @lastreviewed null
+ */
+export function terminalDeliversSigint(): boolean {
+  const platform = process.platform;
+  let psOutput: string | null = null;
+  if (platform !== "win32") {
+    const ps = ["/bin/ps", "/usr/bin/ps"].find((candidate) => fs.existsSync(candidate));
+    if (ps !== undefined) {
+      try {
+        psOutput = execFileSync(ps, ["-o", "tpgid=", "-o", "pgid=", "-p", String(process.pid)], {
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "ignore"],
+          timeout: 2_000,
+        });
+      } catch {
+        psOutput = null;
+      }
+    }
+  }
+  return decideTerminalDelivery({
+    platform,
+    stdioTTY: [process.stdin.isTTY === true, process.stdout.isTTY === true, process.stderr.isTTY === true],
+    psOutput,
+    devTtyOpens: () => {
+      try {
+        fs.closeSync(fs.openSync("/dev/tty", "r"));
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
+}
+
+/**
+ * Environment names a secret may never be passed under by `b6p secret run` (and web refuses at set time): they make
+ * a program run code, load a library or change where it looks for programs. Compared without regard to case.
+ * The list is shared with web (campaign process.md, ruling 2026-12-16).
+ * @lastreviewed null
+ */
+export const DENIED_ENV_NAMES: ReadonlySet<string> = new Set([
+  "PATH",
+  "HOME",
+  "SHELL",
+  "ENV",
+  "BASH_ENV",
+  "IFS",
+  "CDPATH",
+  "PS4",
+  "PROMPT_COMMAND",
+  "SHELLOPTS",
+  "BASHOPTS",
+  "TMPDIR",
+  "TMP",
+  "TEMP",
+  "EDITOR",
+  "VISUAL",
+  "PAGER",
+  "BROWSER",
+  "GCONV_PATH",
+  "LOCPATH",
+  "HOSTALIASES",
+  "RES_OPTIONS",
+  "NLSPATH",
+  "JAVA_TOOL_OPTIONS",
+  "_JAVA_OPTIONS",
+  "JDK_JAVA_OPTIONS",
+  "CLASSPATH",
+  "PERL5OPT",
+  "PERL5LIB",
+  "PERLLIB",
+  "RUBYOPT",
+  "RUBYLIB",
+  "GEM_HOME",
+  "GEM_PATH",
+  "COMSPEC",
+  "PATHEXT",
+  "PSMODULEPATH",
+]);
+
+/**
+ * Prefixes of environment names a secret may never be passed under (see {@link DENIED_ENV_NAMES}).
+ * @lastreviewed null
+ */
+export const DENIED_ENV_PREFIXES: readonly string[] = [
+  "LD_",
+  "DYLD_",
+  "NODE_",
+  "NPM_CONFIG_",
+  "YARN_",
+  "PYTHON",
+  "PIP_",
+  "GIT_",
+  "SSH_",
+  "GNUPG",
+  "GPG_",
+  "DOCKER_",
+  "KUBE",
+  "HTTP_PROXY",
+  "HTTPS_PROXY",
+  "ALL_PROXY",
+  "NO_PROXY",
+  "CURL_",
+  "WGETRC",
+  "B6P_",
+  "ELECTRON_",
+  "DOTNET_",
+  "COR_",
+  "CORECLR_",
+  "MSBUILD",
+];
+
+/**
+ * Why `b6p secret run` will not pass a secret under `name`, or `null` when it may.
+ *
+ * - `invalid`: not an environment variable name (letters, digits, `_`, not starting with a digit); never renamed.
+ * - `denied`: on the shared denylist ({@link DENIED_ENV_NAMES}, {@link DENIED_ENV_PREFIXES}), without regard to case.
+ * - `inherited`: already set in b6p's own environment (without regard to case on Windows): a secret never replaces
+ *   a variable the command would otherwise get, so someone with only write on a project cannot redirect it.
+ * @lastreviewed null
+ */
+export function envNameRefusal(
+  name: string,
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform
+): "invalid" | "denied" | "inherited" | null {
+  if (!isEnvName(name)) {
+    return "invalid";
+  }
+  const upper = name.toUpperCase();
+  if (DENIED_ENV_NAMES.has(upper) || DENIED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix))) {
+    return "denied";
+  }
+  const present =
+    platform === "win32"
+      ? Object.keys(env).some((key) => key.toUpperCase() === upper && env[key] !== undefined)
+      : env[name] !== undefined;
+  return present ? "inherited" : null;
 }
 
 /**
@@ -281,7 +471,7 @@ export function runMaskedChild(
   return new Promise((resolve, reject) => {
     const [program, ...args] = command;
     const child = spawn(program, args, { env, stdio: ["inherit", "pipe", "pipe"], windowsHide: true });
-    const plan = signalPlan(process.platform, process.stdin.isTTY === true);
+    const plan = signalPlan(process.platform, terminalDeliversSigint());
     const onSignal = (signal: NodeJS.Signals): void => {
       // An "ignore" signal still has this listener, which is what keeps b6p from exiting on it.
       if (plan.get(signal) === "forward" && child.exitCode === null && child.signalCode === null) {
