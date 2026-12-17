@@ -156,11 +156,7 @@ test("push-status --json: the rollout and the others, typed", async () => {
 
 test("push-status of a rollout the gateway recovered after a restart: prints it, and --json passes the shape through", async () => {
   gateway.rollouts = [
-    {
-      ...rollout(NEWEST, "APPLIED", [consumer("U900001", "APPLIED")]),
-      pusherKind: "crash-recovery",
-      pusher: null,
-    } as unknown as GatewayRollout,
+    rollout(NEWEST, "APPLIED", [consumer("U900001", "APPLIED")], { pusher: { kind: "crash-recovery" } }),
   ];
   const r = await b6p(["marketplace", "push-status", "pkg"]);
   assert.equal(r.code, 0, r.stderr);

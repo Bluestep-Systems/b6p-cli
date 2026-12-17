@@ -484,19 +484,25 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
 
   const before = await b6p(["auth", "status"]);
   assert.equal(before.code, 0);
-  assert.match(before.stderr, /git: not set up for gateway\.bluestep\.net \(git also asks `store`\)/);
+  assert.match(
+    before.stderr,
+    /git: not set up for gateway\.bluestep\.net, \*\.bluestep\.net \(git also asks `store`\)/
+  );
 
   const setup = await b6p(["auth", "setup-git"]);
   assert.equal(setup.code, 0, setup.stderr);
   assert.match(
     setup.stderr,
-    new RegExp(`Set git to use b6p's token for gateway\\.bluestep\\.net, in .*\\.gitconfig\\.`)
+    new RegExp(`Set git to use b6p's token for gateway\\.bluestep\\.net, \\*\\.bluestep\\.net, in .*\\.gitconfig\\.`)
   );
   assert.equal(setup.stdout, "");
   assert.match(fs.readFileSync(gitconfig, "utf8"), /\[credential "https:\/\/gateway\.bluestep\.net"\]\n\thelper =\n/);
 
   const again = await b6p(["auth", "setup-git"]);
-  assert.match(again.stderr, /git already uses b6p's token for gateway\.bluestep\.net; nothing changed\./);
+  assert.match(
+    again.stderr,
+    /git already uses b6p's token for gateway\.bluestep\.net, \*\.bluestep\.net; nothing changed\./
+  );
 
   const json = await b6p(["--json", "auth", "status"]);
   assert.equal(json.code, 0);
@@ -513,7 +519,10 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
 
   const removal = await b6p(["auth", "setup-git", "--remove"]);
   assert.equal(removal.code, 0, removal.stderr);
-  assert.match(removal.stderr, /Removed b6p's git credential entries for https:\/\/gateway\.bluestep\.net\./);
+  assert.match(
+    removal.stderr,
+    /Removed b6p's git credential entries for https:\/\/gateway\.bluestep\.net, https:\/\/\*\.bluestep\.net\./
+  );
   assert.equal(fs.readFileSync(gitconfig, "utf8"), "[credential]\n\thelper = store\n");
   assert.match((await b6p(["auth", "setup-git", "--remove"])).stderr, /b6p had no git credential entries to remove/);
 });
