@@ -116,6 +116,14 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   rejections from core's background cache hydration, stream errors of any code, extra flags, a too-old Node), and
   the token never reaches stderr or a log. It runs `withCore` with `quiet`, so no spinner, prompt or JSON body. Setup, status and the pull hints'
   wording is in [src/gitSetup.ts](src/gitSetup.ts); what is set up and why is core's.
+- **`auth login` and `auth set` set git up without asking** (`autoGitSetup` in [src/gitSetupRun.ts](src/gitSetupRun.ts)):
+  one line says the hosts, the file and how to undo it (`describeAutoSetup`), in every mode; `--no-setup-git` gives
+  the hint instead. It never fails the command (the token is stored by then): a git that is missing or too old is a
+  warning. Do not bring the question back: nobody had a reason to answer no, and a prompt after the Enter prompt is
+  where the doubled echo lived. Under `--json` the `git` field is `{ configured, hint, added }`.
+- **A readline interface closed on purpose keeps its `close` listeners** (`CliPrompt.discardRL` marks it instead):
+  one of them is readline's own, and without it the closed interface stays on stdin and echoes every key of the next
+  prompt a second time.
 - **`b6p auth mcp-headers` is run by an MCP client, not people** (hidden; Claude Code's `headersHelper`, Codex's
   `http_headers_helper`). [src/index.ts](src/index.ts) recognises every command line whose first two non-flag words are
   `auth mcp-headers` (`mcpHeadersHelperArgs`; root flags such as `--json` or `--help` before or between them included)

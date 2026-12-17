@@ -1,5 +1,5 @@
 // Spec for b6p as git's credential helper: `b6p auth git-credential` (run by git), `b6p auth
-// setup-git`, the git line of `b6p auth status`, the offer after `b6p auth set` and the hints after
+// setup-git`, the git line of `b6p auth status`, the setup after `b6p auth set` and the hints after
 // a pull. Behaviour is core's (`core.gitCredential`); this pins the wiring and the wording.
 //
 // Every run that reaches git uses a throwaway HOME, XDG_CONFIG_HOME and GIT_CONFIG_GLOBAL, and
@@ -22,6 +22,7 @@ import { HELPER_DIAGNOSTIC, isGitCredentialHelperArgv, runGitCredentialHelper } 
 import { nodeGuardExitCode } from "../src/nodeGuard";
 import {
   cloneHint,
+  describeAutoSetup,
   describeGitSetupError,
   describeRemoval,
   describeSetup,
@@ -29,8 +30,7 @@ import {
   keptResetLine,
   statusHint,
 } from "../src/gitSetup";
-import { OFFER_HINT, OFFER_QUESTION, hintAfterPull, offerGitSetup, type GitSetupOffer } from "../src/gitSetupRun";
-import { CliPrompt } from "../src/providers/CliPrompt";
+import { OFFER_HINT, autoGitSetup, hintAfterPull, type GitSetupAuto } from "../src/gitSetupRun";
 import { isolatedEnv } from "./isolatedEnv";
 
 const CLI = path.resolve(__dirname, "../dist/cli.js");
@@ -297,67 +297,71 @@ test("a pull's hint never fails the pull: an error is a debug line only", async 
   assert.deepEqual(info, ["the hint"]);
 });
 
-// ── Unit: the offer after `auth set` ──────────────────────────────────
+// ── Unit: git set up after `auth set` and `auth login` ───────────────
 
-function offer(over: Partial<GitSetupOffer> & { answer?: string } = {}) {
-  const calls = { confirm: [] as string[], info: [] as string[], setup: 0 };
-  const o: GitSetupOffer = {
-    interactive: true,
+function auto(over: Partial<GitSetupAuto> = {}) {
+  const calls = { info: [] as string[], warn: [] as string[], setup: 0 };
+  const a: GitSetupAuto = {
+    skip: false,
     status: async () => status(),
-    confirm: async (message) => {
-      calls.confirm.push(message);
-      return over.answer;
-    },
-    info: (m) => calls.info.push(m),
     setup: async () => {
       calls.setup += 1;
+      return { result: setupResult(), file: "/home/ada/.gitconfig" };
     },
+    info: (m) => calls.info.push(m),
+    warn: (m) => calls.warn.push(m),
     ...over,
   };
-  return { o, calls };
+  return { a, calls };
 }
 
-test("auth set in a terminal asks, and sets git up on yes", async () => {
-  const { o, calls } = offer({ answer: "Yes" });
-  await offerGitSetup(o);
-  assert.deepEqual(calls.confirm, [OFFER_QUESTION]);
+test("after a token is stored git is set up without a question, and one line says what, where and how to undo", async () => {
+  const { a, calls } = auto();
+  assert.deepEqual(await autoGitSetup(a), { configured: true, hint: null, added: [GATEWAY] });
   assert.equal(calls.setup, 1);
+  assert.deepEqual(calls.info, [
+    `Set git to use this token for ${GATEWAY}, in /home/ada/.gitconfig. Undo it with \`b6p auth setup-git --remove\`; skip it next time with --no-setup-git.`,
+  ]);
+  assert.deepEqual(calls.warn, []);
 });
 
-test("auth set in a terminal: no leaves git alone", async () => {
-  const { o, calls } = offer({ answer: "No" });
-  await offerGitSetup(o);
+test("--no-setup-git leaves git alone and prints the hint", async () => {
+  const { a, calls } = auto({ skip: true });
+  assert.deepEqual(await autoGitSetup(a), { configured: false, hint: OFFER_HINT, added: [] });
   assert.equal(calls.setup, 0);
+  assert.deepEqual(calls.info, [OFFER_HINT]);
 });
 
-test("auth set's question defaults to yes (Enter on its own)", async () => {
-  const input = new PassThrough();
-  const prompt = new CliPrompt({ input, output: new PassThrough() });
-  let setups = 0;
-  const pending = offerGitSetup({
-    interactive: true,
-    status: async () => status(),
-    confirm: (m, opts) => prompt.confirm(m, opts),
-    info: () => {},
+test("a host that is still not set up after the automatic setup is a warning, and configured is false", async () => {
+  const blocked = host({ host: "u1.bluestep.net", configured: false, alsoAsked: ["cache"] });
+  const { a, calls } = auto({
+    setup: async () => ({
+      result: setupResult({ hosts: [host({ configured: true }), blocked], added: [GATEWAY] }),
+      file: "/g",
+    }),
+  });
+  const outcome = await autoGitSetup(a);
+  assert.equal(outcome.configured, false);
+  assert.equal(calls.info.length, 1);
+  assert.equal(calls.warn.length, 1);
+  assert.match(calls.warn[0], /u1\.bluestep\.net is not fully set up: git also asks `cache`/);
+  assert.deepEqual(describeAutoSetup(setupResult({ added: [] }), null), { info: [], warn: [] });
+});
+
+test("a setup that fails never fails the sign-in: a warning and the hint", async () => {
+  const { a, calls } = auto({
     setup: async () => {
-      setups += 1;
+      throw new Err.GitCredentialSetupError("git 2.30.0 is older than 2.42.0, which this needs.", null);
     },
   });
-  input.write("\n");
-  await pending;
-  prompt.close();
-  assert.equal(setups, 1);
-});
-
-test("auth set without a terminal (or under --yes) prints a hint and never asks", async () => {
-  const { o, calls } = offer({ interactive: false, answer: "Yes" });
-  assert.deepEqual(await offerGitSetup(o), { configured: false, hint: OFFER_HINT });
-  assert.deepEqual(calls.confirm, []);
+  assert.deepEqual(await autoGitSetup(a), { configured: false, hint: OFFER_HINT, added: [] });
+  assert.deepEqual(calls.warn, [
+    "git was not set up to use this token: git 2.30.0 is older than 2.42.0, which this needs. Update git, then run the command again.",
+  ]);
   assert.deepEqual(calls.info, [OFFER_HINT]);
-  assert.equal(calls.setup, 0);
 });
 
-test("auth set says nothing when git is set up, there is no host, or git cannot be checked", async () => {
+test("nothing is done or said when git is set up, there is no host, or git cannot be checked", async () => {
   for (const s of [
     async () => status({ hosts: [host()], configured: true }),
     async () => status({ hosts: [] }),
@@ -365,9 +369,9 @@ test("auth set says nothing when git is set up, there is no host, or git cannot 
       throw new Err.GitCredentialSetupError("git 2.20.0 is older than 2.27.0, which this needs.", null);
     },
   ]) {
-    const { o, calls } = offer({ status: s, answer: "Yes" });
-    await offerGitSetup(o);
-    assert.deepEqual(calls, { confirm: [], info: [], setup: 0 });
+    const { a, calls } = auto({ status: s });
+    await autoGitSetup(a);
+    assert.deepEqual(calls, { info: [], warn: [], setup: 0 });
   }
 });
 
@@ -422,11 +426,11 @@ before(async () => {
     `#!/bin/sh\nexec ${JSON.stringify(process.execPath)} ${JSON.stringify(CLI)} "$@"\n`,
     { mode: 0o755 }
   );
-  const set = await b6p(["auth", "set"], `${TOKEN}\n`);
+  // --no-setup-git: git is left alone (the tests below set it up themselves), with the one-line hint.
+  const set = await b6p(["auth", "set", "--no-setup-git"], `${TOKEN}\n`);
   assert.equal(set.code, 0, set.stderr);
-  // Not a terminal: the one-line hint, no question.
   assert.match(set.stderr, /To let plain git pull and git push use this token, run `b6p auth setup-git`\./);
-  assert.doesNotMatch(set.stderr, /\[Yes\]/);
+  assert.doesNotMatch(set.stderr, /Set git to use this token/);
 });
 
 after(() => {
@@ -551,11 +555,51 @@ test("e2e: with a git older than the floor, setup-git fails saying so and status
   assert.match(s.stderr, /git: cannot check \(git 2\.20\.0 is older than 2\.27\.0/);
 });
 
-test("e2e: auth set under --yes prints the hint, never the question", async () => {
-  const r = await b6p(["--yes", "auth", "set"], `${TOKEN}\n`);
-  assert.equal(r.code, 0, r.stderr);
-  assert.match(r.stderr, /run `b6p auth setup-git`/);
-  assert.doesNotMatch(r.stderr, /Set up git to use this token/);
+test("e2e: auth set sets git up by itself, without a question, and says so in one line", posixOnly, async () => {
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "b6p-cli-gitcred-auto-"));
+  try {
+    const env = isolatedEnv(fresh);
+    const r = spawnSync(process.execPath, [CLI, "auth", "set"], { input: `${TOKEN}\n`, encoding: "utf8", env });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stderr,
+      /Set git to use this token for gateway\.bluestep\.net, in .+\. Undo it with `b6p auth setup-git --remove`; skip it next time with --no-setup-git\./
+    );
+    assert.doesNotMatch(r.stderr, /\[Yes\]/);
+    assert.match(fs.readFileSync(path.join(fresh, ".gitconfig"), "utf8"), /b6p auth git-credential/);
+
+    // A second run finds git set up: nothing is written or said about it.
+    const again = spawnSync(process.execPath, [CLI, "--json", "auth", "set"], {
+      input: `${TOKEN}\n`,
+      encoding: "utf8",
+      env,
+    });
+    assert.equal(again.status, 0, again.stderr);
+    assert.deepEqual(JSON.parse(again.stdout), {
+      authenticated: true,
+      git: { configured: true, hint: null, added: [] },
+    });
+  } finally {
+    fs.rmSync(fresh, { recursive: true, force: true });
+  }
+});
+
+test("e2e: auth set --json names the hosts it set git up for", posixOnly, () => {
+  const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "b6p-cli-gitcred-auto-json-"));
+  try {
+    const r = spawnSync(process.execPath, [CLI, "--json", "auth", "set"], {
+      input: `${TOKEN}\n`,
+      encoding: "utf8",
+      env: isolatedEnv(fresh),
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(JSON.parse(r.stdout), {
+      authenticated: true,
+      git: { configured: true, hint: null, added: [GATEWAY] },
+    });
+  } finally {
+    fs.rmSync(fresh, { recursive: true, force: true });
+  }
 });
 
 // ── End to end: the helper's containment (Codex review r1) ────────────
@@ -609,16 +653,20 @@ test("e2e: a stdout that cannot be written (a full disk) still exits 0", { skip:
   }
 });
 
-test("e2e: auth set --json carries the git hint in its result", async () => {
+test("e2e: auth set --json --no-setup-git carries the git hint in its result", async () => {
   const fresh = fs.mkdtempSync(path.join(os.tmpdir(), "b6p-cli-gitcred-json-"));
   try {
-    const r = spawnSync(process.execPath, [CLI, "--json", "auth", "set"], {
+    const r = spawnSync(process.execPath, [CLI, "--json", "auth", "set", "--no-setup-git"], {
       input: `${TOKEN}\n`,
       encoding: "utf8",
       env: isolatedEnv(fresh),
     });
     assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(JSON.parse(r.stdout), { authenticated: true, git: { configured: false, hint: OFFER_HINT } });
+    assert.deepEqual(JSON.parse(r.stdout), {
+      authenticated: true,
+      git: { configured: false, hint: OFFER_HINT, added: [] },
+    });
+    assert.ok(!fs.existsSync(path.join(fresh, ".gitconfig")), "git's config was not written");
   } finally {
     fs.rmSync(fresh, { recursive: true, force: true });
   }

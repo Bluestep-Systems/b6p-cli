@@ -17,6 +17,9 @@ import { describeAuthCheck, runAuthCheck } from "../authCheck";
 import { runLogin, runLogout, runRefresh, runSetToken } from "../loginRun";
 import { statusLines } from "../signIn";
 
+const NO_SETUP_GIT_HELP =
+  "Do not set git up to use the token (by default git is set up for b6p's hosts; `b6p auth setup-git --remove` undoes it)";
+
 /**
  * Mount credential management at `b6p auth <verb>`.
  * @lastreviewed null
@@ -28,8 +31,9 @@ export function registerAuthCommands(program: Command): void {
   auth
     .command("set")
     .description("Set or update the access token")
-    .action(async () => {
-      await withCore(globals(), runSetToken);
+    .option("--no-setup-git", NO_SETUP_GIT_HELP)
+    .action(async (opts: { setupGit?: boolean }) => {
+      await withCore(globals(), (ctx) => runSetToken(ctx, { noSetupGit: opts.setupGit === false }));
     });
 
   auth
@@ -44,11 +48,17 @@ export function registerAuthCommands(program: Command): void {
     )
     .option("--no-browser", "Print the sign-in page's address instead of offering to open it")
     .option("--with-token", "Read a token from stdin and store it instead, as `b6p auth set` does")
-    .action(async (opts: { hostname?: string; browser?: boolean; withToken?: boolean }) => {
+    .option("--no-setup-git", NO_SETUP_GIT_HELP)
+    .action(async (opts: { hostname?: string; browser?: boolean; withToken?: boolean; setupGit?: boolean }) => {
       await withCore(
         globals(),
         (ctx) =>
-          runLogin(ctx, { hostname: opts.hostname, noBrowser: opts.browser === false, withToken: opts.withToken }),
+          runLogin(ctx, {
+            hostname: opts.hostname,
+            noBrowser: opts.browser === false,
+            withToken: opts.withToken,
+            noSetupGit: opts.setupGit === false,
+          }),
         "Starting the sign-in…"
       );
     });

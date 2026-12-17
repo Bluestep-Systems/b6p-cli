@@ -1,8 +1,14 @@
-import { Err, gitConfigRunner, type GitCredentialSetupStatus } from "@bluestep-systems/b6p-core";
+import {
+  Err,
+  gitConfigRunner,
+  type GitCredentialSetupResult,
+  type GitCredentialSetupStatus,
+} from "@bluestep-systems/b6p-core";
 import { withCore, type CliContext } from "./context";
 import {
   SETUP_GIT_COMMAND,
   cloneHint,
+  describeAutoSetup,
   describeGitSetupError,
   describeNoHosts,
   describeRemoval,
@@ -82,62 +88,105 @@ export async function runRemoveGit(ctx: CliContext): Promise<void> {
 }
 
 /**
- * What {@link offerGitSetup} needs, injectable for tests.
+ * What {@link autoGitSetup} needs, injectable for tests.
  * @lastreviewed null
  */
-export interface GitSetupOffer {
-  /** Whether a person can answer a question: stdin is a TTY, and neither `--yes` nor `--json` was given. */
-  interactive: boolean;
+export interface GitSetupAuto {
+  /** `--no-setup-git`: leave git alone and give the hint instead. */
+  skip: boolean;
   status(): Promise<GitCredentialSetupStatus>;
-  confirm(message: string, options: string[]): Promise<string | undefined>;
+  /** Run core's setup and name the file it wrote (`null` when nothing was written). */
+  setup(): Promise<{ result: GitCredentialSetupResult; file: string | null }>;
   info(message: string): void;
-  setup(): Promise<void>;
+  warn(message: string): void;
 }
 
-export const OFFER_QUESTION = "Set up git to use this token for git pull and git push? (runs `b6p auth setup-git`)";
+export const SKIP_FLAG = "--no-setup-git";
 export const OFFER_HINT = `To let plain git pull and git push use this token, run \`${SETUP_GIT_COMMAND}\`.`;
 
 /**
- * What {@link offerGitSetup} found, for `b6p auth set --json`'s `git` field.
+ * What {@link autoGitSetup} found or did, for the `git` field of `b6p auth set --json` and `b6p auth login --json`.
  *
  * - `configured`: whether git uses the token for every host b6p answers for; `false` when there is
- *   no host yet, `null` when git could not be checked or setup was run (its own output says how
- *   it went).
- * - `hint`: the one-line hint, when one was given instead of asking.
+ *   no host yet, `null` when git could not be checked.
+ * - `hint`: the one-line hint, when git was left alone (`--no-setup-git`) or could not be set up.
+ * - `added`: the hosts this run wrote to the git config.
  * @lastreviewed null
  */
-export interface GitSetupOfferOutcome {
+export interface GitSetupOutcome {
   configured: boolean | null;
   hint: string | null;
+  added: string[];
 }
 
 /**
- * After `b6p auth set` stores a token: when git is not set up for every host b6p answers for, ask
- * whether to set it up now (default yes), or, when nobody can answer, give a one-line hint.
- * Nothing is said when git is set up already, when there is no host yet, or when git cannot be
- * checked (that is `b6p auth status`'s and `b6p auth setup-git`'s to report).
+ * After `b6p auth login` or `b6p auth set` stores a token: when git is not set up for every host b6p answers for,
+ * set it up and say so in one line (hosts, file, how to undo it). No question is asked, in a terminal or not:
+ * setup writes only b6p's own hosts and `b6p auth setup-git --remove` takes it out. `--no-setup-git` gives the
+ * one-line hint instead.
+ *
+ * Never fails the command: the token is stored by now, so a git that is missing or too old, or a config file that
+ * cannot be written, is a warning and the hint. Nothing is said when git is set up already, when there is no host
+ * yet, or when git cannot be checked (that is `b6p auth status`'s and `b6p auth setup-git`'s to report).
  * @lastreviewed null
  */
-export async function offerGitSetup(offer: GitSetupOffer): Promise<GitSetupOfferOutcome> {
+export async function autoGitSetup(auto: GitSetupAuto): Promise<GitSetupOutcome> {
   let status: GitCredentialSetupStatus;
   try {
-    status = await offer.status();
+    status = await auto.status();
   } catch {
     // The token is stored; a git that cannot be checked must not turn that into a failure.
-    return { configured: null, hint: null };
+    return { configured: null, hint: null, added: [] };
   }
   if (status.hosts.length === 0 || status.configured) {
-    return { configured: status.configured, hint: null };
+    return { configured: status.configured, hint: null, added: [] };
   }
-  if (!offer.interactive) {
-    offer.info(OFFER_HINT);
-    return { configured: false, hint: OFFER_HINT };
+  if (auto.skip) {
+    auto.info(OFFER_HINT);
+    return { configured: false, hint: OFFER_HINT, added: [] };
   }
-  if ((await offer.confirm(OFFER_QUESTION, ["Yes", "No"])) === "Yes") {
-    await offer.setup();
-    return { configured: null, hint: null };
+  try {
+    const { result, file } = await auto.setup();
+    const lines = describeAutoSetup(result, file);
+    for (const line of lines.info) {
+      auto.info(line);
+    }
+    for (const line of lines.warn) {
+      auto.warn(line);
+    }
+    return { configured: result.hosts.every((h) => h.configured), hint: null, added: [...result.added] };
+  } catch (err) {
+    const why =
+      err instanceof Err.GitCredentialSetupError
+        ? describeGitSetupError(err.message)
+        : err instanceof Error
+          ? err.message
+          : String(err);
+    auto.warn(`git was not set up to use this token: ${why}`);
+    auto.info(OFFER_HINT);
+    return { configured: false, hint: OFFER_HINT, added: [] };
   }
-  return { configured: false, hint: null };
+}
+
+/**
+ * {@link autoGitSetup} wired to a command's context: core's status and setup where the command runs.
+ * @param skip `--no-setup-git`
+ * @lastreviewed null
+ */
+export function gitSetupAfterToken(ctx: CliContext, skip: boolean): Promise<GitSetupOutcome> {
+  const cwd = process.cwd();
+  return autoGitSetup({
+    skip,
+    status: () => ctx.core.gitCredential.setupStatus({ cwd }),
+    setup: async () => {
+      const result = await ctx.core.gitCredential.setupGit({ cwd });
+      // The file setup wrote, as git itself reports it; core's result names the hosts but not the file.
+      const file = result.added.length > 0 ? await gitConfigRunner().globalFile() : null;
+      return { result, file };
+    },
+    info: (message) => ctx.prompt.info(message),
+    warn: (message) => ctx.prompt.warn(message),
+  });
 }
 
 /**

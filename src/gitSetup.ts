@@ -128,6 +128,24 @@ export function describeSetup(result: GitCredentialSetupResult, file: string | n
 }
 
 /**
+ * What `b6p auth login` and `b6p auth set` say after setting git up by themselves: one line naming the hosts, the
+ * file and the way back, then a warning per host that is still not set up. Nothing when nothing was written.
+ * @param result What `core.gitCredential.setupGit` returned
+ * @param file The git config file written, or `null` when it is not known
+ * @lastreviewed null
+ */
+export function describeAutoSetup(result: GitCredentialSetupResult, file: string | null): GitSetupLines {
+  const info: string[] = [];
+  if (result.added.length > 0) {
+    info.push(
+      `Set git to use this token for ${list(result.added)}${file === null ? "" : `, in ${file}`}. ` +
+        `Undo it with \`${SETUP_GIT_COMMAND} --remove\`; skip it next time with --no-setup-git.`
+    );
+  }
+  return { info, warn: result.hosts.filter((h) => !h.configured).map(notSetUpLine) };
+}
+
+/**
  * What `b6p auth setup-git --remove` says.
  * @lastreviewed null
  */

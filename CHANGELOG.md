@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`b6p auth login` and `b6p auth set` set git up without asking.** The question "Set up git to use this token for
+  git pull and git push?" is gone: once the token is stored, b6p sets git up for its hosts and says so in one line
+  (the hosts, the file, and `b6p auth setup-git --remove` to undo it). This now happens piped, under `--yes` and
+  under `--json` too, where before there was only a hint. `--no-setup-git` on either command leaves git alone and
+  prints the hint. A git that is missing or too old is a warning; the command still succeeds.
+- `--json`: the `git` field of `auth set` and `auth login` gains `added`, the hosts this run wrote to the git
+  config, and `configured` is now `true` after a setup (it was `null`).
+
 ### Fixed
 
 - **`b6p auth login` no longer shows every key twice at the git question.** After "Press Enter to open … in your
