@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.16.0] — 2026-12-18
+
 ### Changed
 
 - **`b6p auth status`, `auth setup-git` and the git report after `auth login` and `auth set` are easier to read.**
