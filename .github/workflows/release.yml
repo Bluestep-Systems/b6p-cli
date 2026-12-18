@@ -70,7 +70,10 @@ jobs:
       - name: Setup Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
+          # Pinned: on the macos-15-intel runner, a SEA binary built from Node 24.24.0 dies at launch
+          # (dyld: "unsupported thread-local, larger than 4GB"); 24.23.0 builds a working one. Unpin once a
+          # newer 24.x is checked on that runner (rerun this workflow by hand for an existing tag).
+          node-version: '24.23.0'
           cache: 'npm'
           cache-dependency-path: package-lock.json
 
