@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.15.0] — 2026-12-18
+
 Needs b6p-core 1.15.0.
 
 ### Changed
@@ -37,9 +39,8 @@ Needs b6p-core 1.15.0.
   1k5g91bw26z). Such a rollout has no person who pushed it, and it used to fail as a malformed answer. It now prints
   `pushed:    <time> by the gateway (recovered after a restart)`; `--json` carries `pusher` as `{ "kind":
   "crash-recovery" }` (and `{ "kind": "global-user", "classid", "seqnum" }` for a person, which gains the `kind`).
-- **`b6p auth login` no longer shows every key twice at the git question.** After "Press Enter to open … in your
-  browser...", the question that follows ("Set up git to use this token…") echoed each typed key twice ("yyeess"), on
-  every system. The Enter prompt's reader was closed without its own cleanup and stayed attached to the terminal
+- **A question after `b6p auth login`'s browser prompt no longer shows every key twice.** After "Press Enter to open
+  … in your browser...", the next question echoed each typed key twice ("yyeess"), on every system. The Enter prompt's reader was closed without its own cleanup and stayed attached to the terminal
   beside the next prompt's reader. Since 1.8.0.
 
 ## [1.14.0] — 2026-12-16
