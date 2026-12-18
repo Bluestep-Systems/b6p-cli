@@ -10,12 +10,16 @@ import {
   parseRefreshDays,
 } from "../tokenExpiry";
 import { runGitCredentialHelper } from "../gitCredentialHelper";
-import { gitStatusLine } from "../gitSetup";
+import { SETUP_FLAG, SKIP_FLAG, gitStatusLine } from "../gitSetup";
 import { answerWithCore, runRemoveGit, runSetupGit } from "../gitSetupRun";
 import { mcpHeadersWithCore, runMcpHeadersHelper } from "../mcpHeadersHelper";
 import { describeAuthCheck, runAuthCheck } from "../authCheck";
 import { runLogin, runLogout, runRefresh, runSetToken } from "../loginRun";
 import { statusLines } from "../signIn";
+
+const NO_SETUP_GIT_HELP = "Do not set git up to use the token, even at a terminal";
+const SETUP_GIT_HELP =
+  "Set git up to use the token without a terminal too (piped, --yes, --json); at a terminal it is set up by default. `b6p auth setup-git --remove` undoes it";
 
 /**
  * Mount credential management at `b6p auth <verb>`.
@@ -28,8 +32,10 @@ export function registerAuthCommands(program: Command): void {
   auth
     .command("set")
     .description("Set or update the access token")
-    .action(async () => {
-      await withCore(globals(), runSetToken);
+    .option(SETUP_FLAG, SETUP_GIT_HELP)
+    .option(SKIP_FLAG, NO_SETUP_GIT_HELP)
+    .action(async (opts: { setupGit?: boolean }) => {
+      await withCore(globals(), (ctx) => runSetToken(ctx, { setupGit: opts.setupGit }));
     });
 
   auth
@@ -44,11 +50,18 @@ export function registerAuthCommands(program: Command): void {
     )
     .option("--no-browser", "Print the sign-in page's address instead of offering to open it")
     .option("--with-token", "Read a token from stdin and store it instead, as `b6p auth set` does")
-    .action(async (opts: { hostname?: string; browser?: boolean; withToken?: boolean }) => {
+    .option(SETUP_FLAG, SETUP_GIT_HELP)
+    .option(SKIP_FLAG, NO_SETUP_GIT_HELP)
+    .action(async (opts: { hostname?: string; browser?: boolean; withToken?: boolean; setupGit?: boolean }) => {
       await withCore(
         globals(),
         (ctx) =>
-          runLogin(ctx, { hostname: opts.hostname, noBrowser: opts.browser === false, withToken: opts.withToken }),
+          runLogin(ctx, {
+            hostname: opts.hostname,
+            noBrowser: opts.browser === false,
+            withToken: opts.withToken,
+            setupGit: opts.setupGit,
+          }),
         "Starting the sign-in…"
       );
     });

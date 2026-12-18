@@ -73,7 +73,19 @@ Press Enter to open gateway.bluestep.net in your browser...
 ✓ Signed in to gateway.bluestep.net as you@example.com
 ✓ Token "b6p on your-laptop 2026-12-05 14:03" stored.
   It expires 2027-03-05 and renews itself while you use b6p.
+Set git to use this token for gateway.bluestep.net, in /home/you/.gitconfig. Undo it with `b6p auth setup-git --remove`; skip it next time with --no-setup-git.
 ```
+
+The last line is b6p setting git up so plain `git pull` and `git push` use the token
+([details](#plain-git-pull-and-git-push)). It asks nothing, writes only for BlueStep's hosts, and says nothing when
+git is set up already. When your other credential helpers (Git Credential Manager, a keychain, `store`) stop being
+asked for those hosts, or b6p has to leave a reset behind, it says that too. This happens only when you are at a
+terminal: piped, `--yes` and `--json` runs (CI, agents) get a one-line hint instead, unless you pass `--setup-git`.
+`--no-setup-git` leaves git alone at a terminal too. A setup that stops partway names the hosts already written and
+how to finish (`b6p auth setup-git`) or undo it (`--remove`). A BlueStep site another credential helper already
+answers is never replaced here, `--setup-git` included: it is left alone and listed with what git asks for it now
+([held back](#plain-git-pull-and-git-push)); `b6p auth setup-git` is where you choose to replace it. A sign-in
+stopped with Ctrl-C does not set git up, even when its token was stored: run `b6p auth setup-git`.
 
 On the gateway's `/device` page you sign in with Microsoft, type the code, check what is asking ("b6p on
 your-laptop") and choose **Allow**. Type the code yourself: it is never put in a link, and nobody at BlueStep will
@@ -94,6 +106,8 @@ is signed in anyway (the token it replaced was not revoked) and exits `0`.
 | `--hostname <host>` | Sign in to another gateway (`gateway.myassn.com`, or an `https://` address). Nothing changes while it waits; it becomes the configured `gatewayUrl`, together with its token, only when the sign-in succeeds. Not with `--with-token` |
 | `--no-browser` | Print the address; never offer to open a browser |
 | `--with-token` | Read a token from stdin and store it, as `b6p auth set` does |
+| `--setup-git` | Set git up to use the token without a terminal too (piped, `--yes`, `--json`) |
+| `--no-setup-git` | Do not set git up to use the token, even at a terminal |
 | `--web` | Accepted for gh's muscle memory; the browser is the only way |
 
 Already signed in, `b6p auth login` asks first on a terminal ("Sign in again?", default no; for a pasted token
@@ -186,7 +200,7 @@ it is refreshable.
 and `git push` in a knowledge-base clone or a script's `draft/` folder use the stored token without asking:
 
 ```bash
-b6p auth setup-git            # set git up (b6p auth set offers to do this for you)
+b6p auth setup-git            # set git up (b6p auth login and b6p auth set do this for you)
 b6p auth setup-git --remove   # take it out again
 ```
 
@@ -205,7 +219,8 @@ sites under it), and lists what git asks for those sites now, including any cond
 (`includeif.<condition>.path`) whose file may add a helper. In a terminal it then asks whether b6p should answer for
 them instead: yes means git asks b6p, not the listed helpers, for those sites, and a BlueStep site b6p does not answer
 for gets no credential from them any more. No, `--yes` and `--json` never replace anything; run `b6p auth setup-git`
-again and answer yes to replace them later.
+again and answer yes to replace them later. `b6p auth login` and `b6p auth set` never replace them either (they ask
+nothing): they report the held-back sites the same way and point here.
 
 A plain `git push` to a script's draft lands the commit but does not build or publish it: that still takes
 `b6p script push`. git asks `b6p` by name, so `b6p` must be on the `PATH` git sees. Needs git 2.27 or later
@@ -326,10 +341,10 @@ it refuses.
 
 | Command | Purpose |
 |---|---|
-| `b6p auth login [--hostname <host>] [--no-browser] [--with-token]` | Sign in through the browser with a one-time code ([details](#signing-in)) |
+| `b6p auth login [--hostname <host>] [--no-browser] [--with-token] [--setup-git \| --no-setup-git]` | Sign in through the browser with a one-time code ([details](#signing-in)) |
 | `b6p auth logout [--revoke]` | Revoke the token `auth login` made and forget it; a pasted token only with `--revoke` ([details](#signing-out)) |
 | `b6p auth refresh` | Renew the token `auth login` made now, to a fresh 90 days ([details](#renewal)) |
-| `b6p auth set` | Set or update the access token (paste one from My Account; for CI and accounts that can't use `auth login`) |
+| `b6p auth set [--setup-git \| --no-setup-git]` | Set or update the access token (paste one from My Account; for CI and accounts that can't use `auth login`) |
 | `b6p auth status` | Report how b6p is signed in (browser sign-in or pasted, account, token name, scopes, expiry) and whether git is set up to use it (never prompts, offline) |
 | `b6p auth status --check` | Also ask the gateway whether it takes the token for BlueStep's tools: live, with the `mcp` and `kb:read` scopes; its expiry and whether it is refreshable. Exits `1` when not ([details](#checking-the-token-with-the-gateway)) |
 | `b6p auth setup-git` | Set git to use the token for plain `git pull` and `git push` ([details](#plain-git-pull-and-git-push)) |
@@ -682,10 +697,17 @@ Set a token non-interactively by piping it in:
 echo "$B6P_TOKEN" | b6p auth set
 ```
 
-Piped (or under `--yes` or `--json`), `auth set` does not ask about git; it prints a one-line hint to run
-`b6p auth setup-git` when git is not set up. Under `--json` the hint is in the result instead:
-`{ "authenticated": true, "git": { "configured": false, "hint": "…" } }` (`configured` is `null` when git could
-not be checked, and `hint` is `null` when there is nothing to say). `b6p --json auth status` carries git's state as `git`: core's
+Piped (or under `--yes` or `--json`), `auth set` leaves your git config alone and prints a one-line hint to run
+`b6p auth setup-git` when git is not set up; at a terminal it sets git up, as `auth login` does. `--setup-git` sets
+it up in a script too, and `--no-setup-git` never does. git is also left alone, with a warning, when no `b6p` is on
+your `PATH` (a downloaded binary, `npx`): git runs `b6p` by name. A setup that fails is a warning, never a failure,
+and a git that is missing or older than 2.27 is only reported by `b6p auth status`. Under `--json` what happened is
+in the result instead:
+`{ "authenticated": true, "git": { "configured": false, "hint": "…", "added": [], "otherHelpers": [], "keptResets": [], "heldBack": [] } }`
+(`added` is the hosts this run wrote, on a partial failure those written before it stopped; `otherHelpers` the
+helpers git no longer asks for them; `keptResets` the resets b6p had to leave;
+`heldBack` the BlueStep sites left alone because another helper answers them, as `{ "host", "helpers" }`; `configured` is `null` when git could
+not be checked; `hint` says what to do when git was left alone or the setup failed). `b6p --json auth status` carries git's state as `git`: core's
 status (`configured`, `hosts`, `otherHelpers`, `scope`) with `error: null`, or `{ "error": "<why>" }` when
 git cannot be checked. It also carries the sign-in: `method` (`login`, `pasted` or `null`), `account`, `alias`,
 `expiresAt`, and `signIn`, core's whole offline description (`tokenPrefix`, `gateway`, `signedInGateway`,

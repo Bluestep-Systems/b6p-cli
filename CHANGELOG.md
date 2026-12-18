@@ -11,6 +11,20 @@ Needs b6p-core 1.15.0.
 
 ### Changed
 
+- **At a terminal, `b6p auth login` and `b6p auth set` set git up without asking.** The question "Set up git to use
+  this token for git pull and git push?" is gone: once the token is stored, b6p sets git up for its hosts and says
+  what changed: the hosts, the file, `b6p auth setup-git --remove` to undo it, which of your other credential
+  helpers (Git Credential Manager, a keychain, `store`) git no longer asks for those hosts, and any reset b6p had to
+  leave. Piped, `--yes` and `--json` runs (CI, agents) are unchanged: a one-line hint, no git config written.
+  `--setup-git` sets git up there too; `--no-setup-git` leaves git alone at a terminal too. A setup that fails is a
+  warning and the command still succeeds; one that stops partway names the hosts already written and how to finish
+  or undo it. With no `b6p` on your `PATH` (a downloaded binary that was not installed, `npx`), git is left alone
+  and a warning says why: git runs `b6p` by name. A BlueStep site another credential helper already answers is never
+  replaced here, `--setup-git` included: it is left alone and reported, with what git asks for it now; replacing is
+  `b6p auth setup-git`'s, which asks.
+- `--json`: the `git` field of `auth set` and `auth login` gains `added` (the hosts this run wrote), `otherHelpers`,
+  `keptResets` and `heldBack` (the sites left alone, `[]` when none), and `configured` is now `true` after a setup
+  (it was `null`).
 - **`b6p auth setup-git` asks before replacing a helper that answers BlueStep sites** (ClickUp 1k5g91bw241,
   b6p-core's `heldBack` and `replaceSiteHelpers`). When another helper answers them, the `*.bluestep.net` row is held
   back and reported with what git asks now; in a terminal it asks whether b6p should answer instead and, on yes, sets

@@ -4,7 +4,7 @@ import { getVersion, type CliContext } from "./context";
 import { EXIT_SIGINT } from "./exit";
 import { describeGatewayError, TOKEN_PREFIXES_TEXT } from "./gatewayErrors";
 import { isUnstoredSecret, reportUnstoredSecret, runMinting, runGateway } from "./gatewayRun";
-import { offerGitSetup, runSetupGit } from "./gitSetupRun";
+import { gitSetupAfterToken, gitSetupMode } from "./gitSetupRun";
 import {
   alreadySignedIn,
   browserFailedLines,
@@ -34,6 +34,8 @@ export interface LoginOptions {
   hostname?: string;
   noBrowser?: boolean;
   withToken?: boolean;
+  /** `--setup-git` (`true`), `--no-setup-git` (`false`), or neither (`undefined`: only at a terminal). */
+  setupGit?: boolean;
 }
 
 /**
@@ -80,10 +82,10 @@ function interactive(ctx: CliContext, deps: LoginDeps): boolean {
 
 /**
  * `b6p auth set` (and `b6p auth login --with-token`): read a token (a prompt, or one piped line) and store it,
- * then offer git's credential helper.
+ * then set git up to use it: at a terminal, or with `--setup-git` (see `autoGitSetup`).
  * @lastreviewed null
  */
-export async function runSetToken(ctx: CliContext): Promise<void> {
+export async function runSetToken(ctx: CliContext, opts: { setupGit?: boolean } = {}): Promise<void> {
   const { core, prompt } = ctx;
   // `info` is already a no-op under --json, so this is unconditional. It
   // goes to stderr, which keeps stdout clean for JSON consumers anyway.
@@ -102,22 +104,18 @@ export async function runSetToken(ctx: CliContext): Promise<void> {
   if (ctx.hasFailed() || !(await core.auth.hasCredentials())) {
     return;
   }
-  // Offer git's credential helper once a token is stored, as `gh auth login` does. Under
-  // --json the hint is the result's `git` field, since prompt.info says nothing there.
-  const git = await offerGitSetup({
-    interactive: process.stdin.isTTY === true && !ctx.globalOpts.yes && !ctx.globalOpts.json,
-    status: () => core.gitCredential.setupStatus({ cwd: process.cwd() }),
-    confirm: (message, options) => prompt.confirm(message, options),
-    info: (message) => prompt.info(message),
-    setup: () => runSetupGit(ctx),
-  });
+  // Set git's credential helper up once a token is stored (at a terminal, or with --setup-git), saying what changed.
+  // Under --json what was done is the result's `git` field, since prompt.info says nothing there.
+  ctx.spinner.stop();
+  const interactive = process.stdin.isTTY === true && !ctx.globalOpts.yes && !ctx.globalOpts.json;
+  const git = await gitSetupAfterToken(ctx, gitSetupMode(opts.setupGit), interactive);
   ctx.emitJson({ authenticated: true, git });
 }
 
 /**
  * `b6p auth login` (design §1.1–§1.4): sign b6p in through the browser with core's device sign-in
- * (`core.gateway.signIn.login`), store the token, revoke the one it replaces when a sign-in made it, then offer
- * git's credential helper as `auth set` does.
+ * (`core.gateway.signIn.login`), store the token, revoke the one it replaces when a sign-in made it, then set git's
+ * credential helper up as `auth set` does (no question: at a terminal, or with `--setup-git`).
  *
  * - The code is printed first, then (with a browser here and someone at the keyboard) "Press Enter to open … in
  *   your browser...", as gh does; over SSH, with no display, without a terminal or with `--no-browser`, the page's
@@ -155,23 +153,25 @@ export async function runLogin(
       );
       return;
     }
-    await runSetToken(ctx);
+    await runSetToken(ctx, { setupGit: opts.setupGit });
     return;
   }
-  await signInWithBrowser(ctx, deps, opts.noBrowser === true, target);
+  await signInWithBrowser(ctx, deps, opts.noBrowser === true, target, opts.setupGit);
 }
 
 /**
  * The browser sign-in itself. Returns whether b6p is now signed in.
  * @param noBrowser `--no-browser`: print the address, never offer to open it
  * @param gateway `--hostname`'s gateway, or `undefined` for the configured one
+ * @param setupGit `--setup-git` (`true`), `--no-setup-git` (`false`), or neither
  * @lastreviewed null
  */
 async function signInWithBrowser(
   ctx: CliContext,
   deps: LoginDeps,
   noBrowser: boolean,
-  gateway: string | undefined
+  gateway: string | undefined,
+  setupGit?: boolean
 ): Promise<boolean> {
   const { core, prompt, spinner } = ctx;
   const status = await core.gateway.signIn.status();
@@ -207,7 +207,7 @@ async function signInWithBrowser(
             ...(gateway === undefined ? {} : { gateway }),
             onCode: (code) => showCode(ctx, deps, code, blocker, controller.signal),
           });
-          // Recorded before anything optional (the git offer) can be cancelled: the sign-in has happened.
+          // Recorded before anything optional (the git setup) runs: the sign-in has happened.
           signedIn = true;
           spinner.stop();
           const out = loginLines(result);
@@ -215,13 +215,7 @@ async function signInWithBrowser(
           if (result.gatewayChanged !== null) {
             prompt.notice(`✓ b6p now uses ${hostOf(result.gatewayChanged.to)} as its gateway (gatewayUrl).`);
           }
-          const git = await offerGitSetup({
-            interactive: interactive(ctx, deps),
-            status: () => core.gitCredential.setupStatus({ cwd: process.cwd() }),
-            confirm: (message, options) => prompt.confirm(message, options),
-            info: (message) => prompt.info(message),
-            setup: () => runSetupGit(ctx),
-          });
+          const git = await gitSetupAfterToken(ctx, gitSetupMode(setupGit), interactive(ctx, deps));
           ctx.emitJson({ signedIn: true, ...result, git });
         } catch (err) {
           if (err instanceof Err.GatewayDeviceLoginError && err.reason === "aborted" && err.signedIn) {
