@@ -49,6 +49,7 @@ import {
 } from "../src/gitSetupRun";
 import { CliPrompt, PromptCancelledError } from "../src/providers/CliPrompt";
 import { renderBlock, type Block } from "../src/terminalStyle";
+import { drain } from "./drain";
 import { isolatedEnv } from "./isolatedEnv";
 
 const CLI = path.resolve(__dirname, "../dist/cli.js");
@@ -338,7 +339,7 @@ async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; type
     }
     prompt.close();
   }
-  return { calls, shown: String(output.read() ?? ""), json };
+  return { calls, shown: drain(output), json };
 }
 
 test("runSetupGit with a row held back: --yes, --json and no TTY never replace", async () => {

@@ -9,6 +9,7 @@ import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { CliPrompt } from "../src/providers/CliPrompt";
 import { colorEnabled, paintMarked, renderBlock, type Block } from "../src/terminalStyle";
+import { drain } from "./drain";
 import { isolatedEnv } from "./isolatedEnv";
 
 const REPORT: Block = {
@@ -65,7 +66,7 @@ test("paintMarked colors a line by the mark it starts with, and nothing else", (
 function prompt(opts: { json?: boolean; color?: boolean }) {
   const input = new PassThrough();
   const output = new PassThrough();
-  return { p: new CliPrompt({ ...opts, input, output }), input, written: () => String(output.read() ?? "") };
+  return { p: new CliPrompt({ ...opts, input, output }), input, written: () => drain(output) };
 }
 
 test("CliPrompt: blocks in human mode; under --json only their alerts, as WARNING: lines", () => {
