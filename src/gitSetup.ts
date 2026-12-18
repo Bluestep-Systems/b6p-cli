@@ -7,6 +7,7 @@ import type {
   GitCredentialSetupResult,
   GitCredentialSetupStatus,
 } from "@bluestep-systems/b6p-core";
+import * as path from "node:path";
 
 // Terminal wording for core's git credential helper (`core.gitCredential`). Everything here is a
 // pure function of what core returned: core decides what is set up and why, this only says it, and
@@ -14,6 +15,44 @@ import type {
 
 /** The command that sets git up, as the user types it. */
 export const SETUP_GIT_COMMAND = "b6p auth setup-git";
+
+/** The flag that makes `b6p auth login` and `b6p auth set` leave git alone, even at a terminal. */
+export const SKIP_FLAG = "--no-setup-git";
+
+/** The flag that makes `b6p auth login` and `b6p auth set` set git up without a terminal (piped, `--yes`, `--json`). */
+export const SETUP_FLAG = "--setup-git";
+
+/**
+ * Said instead of setting git up when no `b6p` is on the `PATH`: git runs the helper by name, and setup also stops
+ * the helpers git asked before for those hosts, so a setup git cannot run would leave it with no credentials.
+ * @lastreviewed null
+ */
+export const B6P_NOT_ON_PATH =
+  "git was not set up to use this token: git runs `b6p` by name, and there is no `b6p` on your PATH " +
+  `(a downloaded binary, or one run through npx or node). Put b6p on your PATH, then run \`${SETUP_GIT_COMMAND}\`.`;
+
+/**
+ * Whether a `b6p` that git could run by name is on the `PATH`: a file named `b6p` (on Windows also `b6p.exe`,
+ * `b6p.cmd` or `b6p.bat`) in one of its folders. Nothing is run.
+ * @param pathValue The `PATH` variable's value
+ * @param platform `process.platform`
+ * @param isFile Whether a path is an existing file
+ * @lastreviewed null
+ */
+export function b6pOnPath(
+  pathValue: string | undefined,
+  platform: NodeJS.Platform,
+  isFile: (file: string) => boolean
+): boolean {
+  const windows = platform === "win32";
+  const names = windows ? ["b6p.exe", "b6p.cmd", "b6p.bat", "b6p"] : ["b6p"];
+  const join = windows ? path.win32.join : path.posix.join;
+  return (pathValue ?? "")
+    .split(windows ? ";" : ":")
+    .map((dir) => dir.trim().replace(/^"(.*)"$/, "$1"))
+    .filter((dir) => dir !== "")
+    .some((dir) => names.some((name) => isFile(join(dir, name))));
+}
 
 /**
  * Lines for the user, split by channel: `info` for plain reports, `warn` for something the user
@@ -103,18 +142,7 @@ export function describeSetup(result: GitCredentialSetupResult, file: string | n
         : `Already set up: ${list(result.alreadyConfigured)}.`
     );
   }
-  const heldHosts = new Set(result.heldBack.map((h) => h.host));
-  for (const host of result.hosts) {
-    if (!host.configured && !heldHosts.has(host.host)) {
-      warn.push(notSetUpLine(host));
-    } else if (!host.configured && host.alsoAsked.length > 0) {
-      // A held-back row: no "move your entries" advice (the question below is the way on), but the exposure stays
-      // said, since b6p's row may already be installed with this helper added after it.
-      warn.push(
-        `${host.host}: git also asks ${quoted(host.alsoAsked)}, which could see or keep the token wherever b6p answers.`
-      );
-    }
-  }
+  warn.push(...notSetUpLines(result));
   for (const kept of result.keptResets) {
     info.push(keptResetLine(kept));
   }
@@ -134,6 +162,97 @@ export function describeSetup(result: GitCredentialSetupResult, file: string | n
     info.push(`After a first script pull from another tenant, run \`${SETUP_GIT_COMMAND}\` again.`);
   }
   return { info, warn };
+}
+
+/**
+ * A warning per host still not set up after a setup. A held-back row gets no "move your entries" advice (the way on is
+ * `b6p auth setup-git`'s replace question), but the exposure stays said, since b6p's row may already be installed with
+ * that helper added after it.
+ * @param result What `core.gitCredential.setupGit` returned
+ * @lastreviewed null
+ */
+function notSetUpLines(result: GitCredentialSetupResult): string[] {
+  const heldHosts = new Set(result.heldBack.map((h) => h.host));
+  const warn: string[] = [];
+  for (const host of result.hosts) {
+    if (!host.configured && !heldHosts.has(host.host)) {
+      warn.push(notSetUpLine(host));
+    } else if (!host.configured && host.alsoAsked.length > 0) {
+      warn.push(
+        `${host.host}: git also asks ${quoted(host.alsoAsked)}, which could see or keep the token wherever b6p answers.`
+      );
+    }
+  }
+  return warn;
+}
+
+/**
+ * What `b6p auth login` and `b6p auth set` say after setting git up by themselves: one line naming the hosts, the
+ * file and the way back; when hosts were written, which of the user's own helpers git no longer asks for them; any
+ * reset b6p had to leave; the sites held back (another helper answers them; never replaced here) and how to replace
+ * them with `b6p auth setup-git`; then a warning per host that is still not set up. Nothing when nothing was written
+ * or held back.
+ * @param result What `core.gitCredential.setupGit` returned
+ * @param file The git config file written, or `null` when it is not known
+ * @lastreviewed null
+ */
+export function describeAutoSetup(result: GitCredentialSetupResult, file: string | null): GitSetupLines {
+  const info: string[] = [];
+  if (result.added.length > 0) {
+    info.push(
+      `Set git to use this token for ${list(result.added)}${file === null ? "" : `, in ${file}`}. ` +
+        `Undo it with \`${SETUP_GIT_COMMAND} --remove\`; skip it next time with ${SKIP_FLAG}.`
+    );
+    const cut = helpersCutFor(result);
+    if (cut.length > 0 && result.otherHelpers.length > 0) {
+      info.push(bypassedHelpersLine(result.otherHelpers, cut));
+    }
+  }
+  for (const kept of result.keptResets) {
+    info.push(keptResetLine(kept));
+  }
+  info.push(...describeHeldBack(result.heldBack), ...keptHelpersLines(result.heldBack));
+  return { info, warn: notSetUpLines(result) };
+}
+
+/**
+ * The hosts this setup wrote that git now asks b6p alone for: there the user's generic helpers are cut off. A host
+ * written but still `configured: false` has a helper of the user's applying after b6p's, so it is not one of them
+ * (its own warning says which).
+ * @param result What `core.gitCredential.setupGit` returned
+ * @lastreviewed null
+ */
+export function helpersCutFor(result: GitCredentialSetupResult): string[] {
+  const added = new Set(result.added);
+  return result.hosts.filter((h) => h.configured && added.has(h.host)).map((h) => h.host);
+}
+
+/**
+ * The line that says which of the user's own credential helpers git no longer asks for b6p's hosts: setup writes an
+ * empty `helper =` before b6p's own, which stops the generic ones for those hosts (Git Credential Manager is on by
+ * default in Git for Windows).
+ * @param helpers The generic helpers in the user's config, as core reports them (`otherHelpers`)
+ * @param hosts The hosts they are no longer asked for ({@link helpersCutFor})
+ * @lastreviewed null
+ */
+export function bypassedHelpersLine(helpers: readonly string[], hosts: readonly string[]): string {
+  return (
+    `For ${list(hosts)}, git no longer asks your other credential helpers (${quoted(helpers)}): b6p's empty ` +
+    "`helper =` comes first. They still answer for every other host."
+  );
+}
+
+/**
+ * The warning when an automatic setup stopped partway: some hosts already carry b6p's entries.
+ * @param hosts The hosts now set up that were not before
+ * @param why Core's message for the error that stopped it
+ * @lastreviewed null
+ */
+export function partialSetupLine(hosts: readonly string[], why: string): string {
+  return (
+    `git is only partly set up: b6p's entries were written for ${list(hosts)}, then setup stopped: ${why} ` +
+    `Run \`${SETUP_GIT_COMMAND}\` to finish, or \`${SETUP_GIT_COMMAND} --remove\` to undo it.`
+  );
 }
 
 /**
@@ -238,7 +357,7 @@ function askedNow(held: GitCredentialHeldBack): string {
 }
 
 /** The command that replaces those helpers, which is the same setup command answered yes. */
-const REPLACE_HINT = `To replace them later, run \`${SETUP_GIT_COMMAND}\` again and answer yes.`;
+const REPLACE_HINT = `To replace them later, run \`${SETUP_GIT_COMMAND}\` and answer yes.`;
 
 /**
  * The report of what setup held back: sites whose helper b6p would cut off by answering for them. Empty when nothing

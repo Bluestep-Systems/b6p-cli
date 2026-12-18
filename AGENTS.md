@@ -116,6 +116,22 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   rejections from core's background cache hydration, stream errors of any code, extra flags, a too-old Node), and
   the token never reaches stderr or a log. It runs `withCore` with `quiet`, so no spinner, prompt or JSON body. Setup, status and the pull hints'
   wording is in [src/gitSetup.ts](src/gitSetup.ts); what is set up and why is core's.
+- **`auth login` and `auth set` set git up without asking, only when a person is at a terminal**
+  (`autoGitSetup` in [src/gitSetupRun.ts](src/gitSetupRun.ts); stdin a TTY, no `--yes`, no `--json`). Piped,
+  `--yes` and `--json` runs get the hint and no git config written: setup's empty `helper =` stops the user's own
+  helpers for those hosts, and a CI runner or agent never agreed to that. `--setup-git` opts a script in,
+  `--no-setup-git` opts a terminal out (`gitSetupMode`). What changed is said in full (`describeAutoSetup`): hosts,
+  file, how to undo it, the helpers no longer asked (`otherHelpers`) and kept resets, the same facts
+  `b6p auth setup-git` prints. It never fails the command (the token is stored by then): a failed setup is a warning,
+  and one that stopped partway reads git again and names the hosts written (`partialSetupLine`), never "not set up".
+  With no `b6p` on the `PATH` (`b6pOnPath`, a file check that runs nothing) it writes nothing and warns: git runs the
+  helper by name. Do not bring the question back: a prompt after the Enter prompt is where the doubled echo lived.
+  It never passes `replaceSiteHelpers`, `--setup-git` included: a held-back site is reported (`describeHeldBack`,
+  `keptHelpersLines`) and replacing it is `b6p auth setup-git`'s question (`settleHeldBack`).
+  Under `--json` the `git` field is `{ configured, hint, added, otherHelpers, keptResets, heldBack }`.
+- **A readline interface closed on purpose keeps its `close` listeners** (`CliPrompt.discardRL` marks it instead):
+  one of them is readline's own, and without it the closed interface stays on stdin and echoes every key of the next
+  prompt a second time.
 - **`b6p auth mcp-headers` is run by an MCP client, not people** (hidden; Claude Code's `headersHelper`, Codex's
   `http_headers_helper`). [src/index.ts](src/index.ts) recognises every command line whose first two non-flag words are
   `auth mcp-headers` (`mcpHeadersHelperArgs`; root flags such as `--json` or `--help` before or between them included)

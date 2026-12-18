@@ -90,12 +90,12 @@ async function signInOnTerminal(): Promise<{ code: number | null; output: string
   run.child.stdin.write("\r");
   await waitFor("the browser to be opened", () => fs.existsSync(path.join(home, "opened")));
   gateway.approveDeviceLogin();
-  // The git offer may follow; decline it.
   await waitFor("the sign-in to finish", () => run.output().includes("Signed in to") || run.child.exitCode !== null);
-  await new Promise((r) => setTimeout(r, 300));
-  run.child.stdin.write("n\r");
   run.child.stdin.end();
-  return run.done;
+  const done = await run.done;
+  // Nothing is asked after the sign-in (git is set up without a question, or left alone).
+  assert.doesNotMatch(done.output, /\[Yes\]|Set up git to use this token\?/);
+  return done;
 }
 
 test("on a terminal: the code, then Enter opens the plain /device page in the browser, then signed in", async (t) => {
