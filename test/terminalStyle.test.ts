@@ -2,9 +2,14 @@
 // same facts in plain text. Also CliPrompt's side of it: blocks, warnings and errors, and the one-line question.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { PassThrough } from "node:stream";
 import { CliPrompt } from "../src/providers/CliPrompt";
 import { colorEnabled, paintMarked, renderBlock, type Block } from "../src/terminalStyle";
+import { isolatedEnv } from "./isolatedEnv";
 
 const REPORT: Block = {
   heading: "Git setup",
@@ -94,5 +99,39 @@ test("CliPrompt.confirm with inlineChoices: one line, the same answers and defau
     assert.equal(await t.p.confirm("Replace them?", ["No", "Yes"], { inlineChoices: "[yes/No]" }), want, typed);
     assert.ok(t.written().startsWith("Replace them? [yes/No]: "));
     t.p.close();
+  }
+});
+
+test("e2e: the real CLI colors a terminal, and never a pipe, a redirect, NO_COLOR or CI", (t) => {
+  const probe = spawnSync("script", ["-qec", "true", "/dev/null"], { encoding: "utf8" });
+  if (process.platform !== "linux" || probe.status !== 0) {
+    t.skip("needs util-linux script");
+    return;
+  }
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "b6p-cli-color-"));
+  try {
+    const cli = path.resolve(__dirname, "../dist/cli.js");
+    const command = `'${process.execPath}' '${cli}' auth status`;
+    // isolatedEnv sets NO_COLOR and a CI runner sets CI: both off here, so only the streams decide.
+    const vars = (extra: NodeJS.ProcessEnv) =>
+      isolatedEnv(home, { NO_COLOR: undefined, CI: undefined, TERM: "xterm-256color", ...extra });
+    const terminal = (line: string, extra: NodeJS.ProcessEnv = {}) =>
+      spawnSync("script", ["-qec", line, "/dev/null"], { encoding: "utf8", env: vars(extra) }).stdout;
+    const COLOR = /\x1b\[\d+(;\d+)*m/;
+
+    assert.match(terminal(command), /\x1b\[36mGateway - /, "a terminal: the heading is cyan");
+    const piped = spawnSync(process.execPath, [cli, "auth", "status"], { encoding: "utf8", env: vars({}) });
+    for (const [how, shown] of Object.entries({
+      "both streams piped": piped.stderr,
+      "stdout piped": terminal(`${command} | cat`),
+      "stderr redirected": terminal(`${command} 2>'${home}/err'`) + fs.readFileSync(path.join(home, "err"), "utf8"),
+      NO_COLOR: terminal(command, { NO_COLOR: "1" }),
+      CI: terminal(command, { CI: "true" }),
+    })) {
+      assert.match(shown, /Gateway - /, how);
+      assert.doesNotMatch(shown, COLOR, how);
+    }
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
   }
 });

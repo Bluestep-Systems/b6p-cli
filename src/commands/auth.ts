@@ -134,15 +134,16 @@ export function registerAuthCommands(program: Command): void {
           );
           ctx.spinner.stop();
           prompt.block(statusBlock(signIn, check === undefined ? undefined : liveToken(check)));
-          if (check !== undefined) {
-            // --check is a check: a token the gateway will not take for BlueStep's tools is a failure, exit 1.
-            const said = describeAuthCheck(check);
+          const said = check === undefined ? null : describeAuthCheck(check);
+          if (said !== null && said.block !== null) {
             prompt.block(said.block);
-            if (said.failure !== null) {
-              ctx.fail(said.failure);
-            }
           }
           prompt.block(gitStatusBlock(git));
+          if (said !== null && said.failure !== null) {
+            // --check is a check: a token the gateway will not take for BlueStep's tools is a failure, exit 1. Said
+            // last, so it is what is left on screen.
+            ctx.fail(said.failure);
+          }
         },
         opts.check ? "Checking the token with the gateway…" : undefined
       );

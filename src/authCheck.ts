@@ -107,12 +107,13 @@ function answered(check: AuthCheck): boolean {
 }
 
 /**
- * The token's row for `b6p auth status`'s sign-in block: `null` when the gateway answered but the token may not read
- * its own row, `undefined` when there was no answer or it does not take the token at all (a scope is not what is missing).
+ * The token's row for `b6p auth status`'s sign-in block: `null` when the token may not read its own row
+ * (`tokens:self`), `undefined` when nothing says why there is no row. Only an accepted check (`mcp` held) can tell:
+ * core gives no row with a refusal, whatever the token holds.
  * @lastreviewed null
  */
 export function liveToken(check: AuthCheck): LiveToken | undefined {
-  return answered(check) && check.reason !== "token-invalid" ? check.token : undefined;
+  return check.token ?? (check.scopes.mcp === true ? null : undefined);
 }
 
 function scopeLine(scope: string, held: boolean | null): BlockLine {
@@ -123,12 +124,12 @@ function scopeLine(scope: string, held: boolean | null): BlockLine {
 }
 
 /**
- * What `b6p auth status --check` says about the check: what was found (`block`), and, when it failed, the failure with
+ * What `b6p auth status --check` says about the check: what was found (`block`, `null` when nothing was), and, when it failed, the failure with
  * its way out (`failure`, reported through `ctx.fail` so the command exits 1). The token's name and expiry are in the
  * sign-in block ({@link liveToken}).
  * @lastreviewed null
  */
-export function describeAuthCheck(check: AuthCheck): { block: Block; failure: string | null } {
+export function describeAuthCheck(check: AuthCheck): { block: Block | null; failure: string | null } {
   const lines: BlockLine[] = [];
   if (check.ok) {
     lines.push({ tone: "ok", text: "The gateway accepts the token for its MCP and for knowledge-base reads." });
@@ -136,7 +137,7 @@ export function describeAuthCheck(check: AuthCheck): { block: Block; failure: st
   if (answered(check)) {
     lines.push(scopeLine("mcp", check.scopes.mcp), scopeLine("kb:read", check.scopes["kb:read"]));
   }
-  const block: Block = { heading: "Gateway check", lines };
+  const block: Block | null = lines.length === 0 ? null : { heading: "Gateway check", lines };
   if (check.ok) {
     return { block, failure: null };
   }

@@ -47,7 +47,7 @@ import {
   settleHeldBack,
   type GitSetupAuto,
 } from "../src/gitSetupRun";
-import { CliPrompt } from "../src/providers/CliPrompt";
+import { CliPrompt, PromptCancelledError } from "../src/providers/CliPrompt";
 import { renderBlock, type Block } from "../src/terminalStyle";
 import { isolatedEnv } from "./isolatedEnv";
 
@@ -290,19 +290,24 @@ test("nothing held back: no question, no replace, nothing said", async () => {
 });
 
 /** `runSetupGit` on a stub core that holds one row back, with the real CliPrompt and a given stdin. */
-async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; typed?: string }) {
+async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; typed?: string; replaceFails?: boolean }) {
   const calls: { replaceSiteHelpers?: boolean }[] = [];
   const input = new PassThrough();
   const output = new PassThrough();
   const prompt = new CliPrompt({ autoYes: opts.yes, json: opts.json, input, output });
   const json: unknown[] = [];
-  const heldStatus = status({ hosts: [host({ host: "*.bluestep.net", source: "site-domain", configured: false })] });
+  const heldStatus = status({
+    hosts: [host(), host({ host: "*.bluestep.net", source: "site-domain", configured: false })],
+  });
   const ctx = {
     core: {
       gitCredential: {
         setupStatus: async () => heldStatus,
         setupGit: async (o: { replaceSiteHelpers?: boolean }) => {
           calls.push(o);
+          if (opts.replaceFails && o.replaceSiteHelpers) {
+            throw new Err.GitCredentialSetupError("the config file is locked.", null);
+          }
           return setupResult({
             added: [],
             hosts: heldStatus.hosts,
@@ -314,6 +319,7 @@ async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; type
     prompt,
     spinner: { stop: () => {} },
     globalOpts: { yes: opts.yes, json: opts.json },
+    fail: (m: string) => prompt.error(m),
     emitJson: (p: unknown) => void json.push(p),
   } as unknown as Parameters<typeof runSetupGit>[0];
   const before = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
@@ -364,6 +370,72 @@ test("runSetupGit in a terminal: Enter is the default and means no; typing yes r
   const y = await runHeld({ tty: true, typed: "y\n" });
   assert.equal(y.calls.length, 1);
   assert.match(y.shown, /"y" is not one of the answers \(No, Yes\), so none was chosen\./);
+});
+
+test("runSetupGit: a question nobody answers, or a replacement that fails, still says the first setup's notes", async () => {
+  const failed = await runHeld({ tty: true, typed: "yes\n", replaceFails: true });
+  assert.equal(failed.calls.length, 2);
+  assert.equal(failed.shown.match(/Plain git pull and git push now work/g)?.length, 1, failed.shown);
+  assert.match(failed.shown, /ERROR: the config file is locked\./);
+
+  // Ctrl-C and end of input both reject the prompt.
+  const shown: string[] = [];
+  const ctx = {
+    core: { gitCredential: { setupStatus: async () => status(), setupGit: async () => setupResult({ heldBack: [HELD] }) } },
+    prompt: {
+      block: (b: Block) => shown.push(text(b)),
+      confirm: async () => {
+        throw new PromptCancelledError();
+      },
+    },
+    spinner: { stop: () => {} },
+    globalOpts: {},
+    emitJson: () => {},
+  } as unknown as Parameters<typeof runSetupGit>[0];
+  const before = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  try {
+    await assert.rejects(runSetupGit(ctx), PromptCancelledError);
+  } finally {
+    if (before === undefined) {
+      delete (process.stdin as { isTTY?: boolean }).isTTY;
+    } else {
+      Object.defineProperty(process.stdin, "isTTY", before);
+    }
+  }
+  assert.match(shown.at(-1) ?? "", /^\nNote\n {2}Plain git pull and git push now work/);
+});
+
+test("a write another helper still gets in the way of is said, with the file: first run, after a yes, after login", () => {
+  const u1 = "u1.bluestep.net";
+  const stuck = host({ host: u1, configured: false, alsoAsked: ["cache"] });
+  const said = `  b6p's entries were written, but are not in full effect yet, for:\n  - ${u1}\n`;
+  const result = setupResult({ added: [u1], hosts: [stuck] });
+  assert.ok(text(setupBlock(result, "/g")).startsWith(`\nGit setup\n${said}  Written to /g\n  ! ${u1} is not`));
+  assert.ok(text(...autoSetupBlocks(result, null)).startsWith(`\nGit setup\n${said}  To undo it, run`));
+  const first = setupResult({ added: [GATEWAY], heldBack: [{ host: u1, helpers: ["store"] }] });
+  assert.ok(text(replacedBlock(result, first, "/g")).startsWith(`\nGit setup\n${said}  ! ${u1} is not`));
+});
+
+test("after a yes, a site that was left alone and is now answered is named too; one still blocked is not", () => {
+  const [app, dev] = ["app.bluestep.net", "dev.bluestep.net"];
+  const first = setupResult({ heldBack: [HELD, { host: app, helpers: ["store"] }, { host: dev, helpers: ["store"] }] });
+  const again = setupResult({
+    added: ["*.bluestep.net"],
+    alreadyConfigured: [GATEWAY, app, dev],
+    hosts: [host(), host({ host: "*.bluestep.net" }), host({ host: app }), host({ host: dev, configured: false })],
+  });
+  const shown = text(replacedBlock(again, first, "/g"));
+  assert.ok(
+    shown.startsWith(`\nGit setup\n  git now uses b6p's token for:\n  ✓ *.bluestep.net\n  ✓ ${app}\n  ! ${dev} is not`),
+    shown
+  );
+  assert.doesNotMatch(shown, /gateway/, "the first report already named it");
+});
+
+test("a site held back only because the *.bluestep.net row is says so", () => {
+  const block = leftAloneBlock(setupResult({ heldBack: [HELD, { host: "app.bluestep.net", helpers: [] }] }), false);
+  assert.match(text(block), /! app\.bluestep\.net\n {4}Not changed: b6p replaces the helpers of all BlueStep sites together/);
 });
 
 test("the report after a yes says only what changed, and the notes come once, last", () => {
@@ -996,7 +1068,7 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
   assert.match(setup.stderr, /! \*\.bluestep\.net: git asks `store`\n/);
   assert.ok(setup.stderr.includes(KEPT), setup.stderr);
   assert.equal(setup.stderr.match(/Plain git pull and git push now work/g)?.length, 1);
-  assert.doesNotMatch(setup.stderr, /\x1b|====|YOUR TURN/, "piped: no color, no rule, no question");
+  assert.doesNotMatch(setup.stderr, /====|YOUR TURN/, "piped: no rule, no question");
   assert.doesNotMatch(fs.readFileSync(gitconfig, "utf8"), /\*\.bluestep\.net/);
   assert.equal(setup.stdout, "");
   assert.match(fs.readFileSync(gitconfig, "utf8"), /\[credential "https:\/\/gateway\.bluestep\.net"\]\n\thelper =\n/);

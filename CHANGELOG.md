@@ -15,9 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another credential helper has its own block that says what each answer does, then `Replace them? [yes/No]`; the
   answers and the default (no) are the same. After a yes, `setup-git` says only what changed, and its notes come once,
   at the end. `auth status --check` describes the token once, with the gateway's answer for its name and expiry.
-- Warnings and errors of every command are yellow and red on a terminal; there a warning starts with `!` instead of
-  `WARNING:`. Output is plain text, `WARNING:` included, when stdout or stderr is not a terminal, when `NO_COLOR` is
-  set, and in CI. `--json` output, exit codes and what is written to git config are unchanged.
+- The warnings and errors a command reports are yellow and red on a terminal; there a warning starts with `!` instead
+  of `WARNING:`. Usage errors stay plain. There is no color when stdout or stderr is not a terminal, when `NO_COLOR` is
+  set, or in CI. `--json` output, exit codes and what is written to git config are unchanged.
+- In the reports above, a warning is a line that starts with `!`, in plain text too: `auth setup-git` no longer prints
+  `WARNING:` for a host that is not fully set up, except under `--json`. A script that looks for it should read
+  `--json`.
 
 ## [1.15.0] — 2026-12-18
 

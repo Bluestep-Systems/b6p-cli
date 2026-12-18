@@ -255,7 +255,8 @@ test("describeAuthCheck: every failing reason has a way out, none quotes a token
     assert.ok(said.failure !== null && said.failure.length > 0, reason);
     assert.doesNotMatch(said.failure, /b6pt_[A-Za-z0-9]/);
   }
-  assert.equal(describeAuthCheck({ ...base, reason: "unreachable", error: "down" }).failure, "down");
+  const down = describeAuthCheck({ ...base, reason: "unreachable", error: "down" });
+  assert.deepEqual(down, { block: null, failure: "down" }, "nothing was found: no heading with nothing under it");
   assert.equal(describeAuthCheck({ ...base, ok: true, scopes: { mcp: true, "kb:read": true } }).failure, null);
 });
 
@@ -270,10 +271,12 @@ test("describeAuthCheck: a scope that is missing is an error line, one that coul
     error: null,
   };
   assert.equal(
-    renderBlock(describeAuthCheck(check).block, false),
+    renderBlock(describeAuthCheck(check).block ?? { heading: null, lines: [] }, false),
     "\nGateway check\n  X mcp scope: missing\n  - kb:read scope: unknown\n"
   );
-  assert.equal(liveToken(check), null, "the gateway answered, but the token may not read its own row");
+  assert.equal(liveToken(check), undefined, "core gives no row with a refusal, so tokens:self is not blamed");
+  assert.equal(liveToken({ ...check, reason: "not-permitted", scopes: { mcp: null, "kb:read": true } }), undefined);
+  assert.equal(liveToken({ ...check, missingScope: "kb:read", scopes: { mcp: true, "kb:read": false } }), null);
   assert.equal(liveToken({ ...check, reason: "unreachable" }), undefined);
   assert.equal(liveToken({ ...check, reason: "token-invalid" }), undefined, "not a missing tokens:self scope");
 });

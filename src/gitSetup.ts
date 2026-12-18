@@ -165,8 +165,23 @@ function notSetUpLines(result: GitCredentialSetupResult): BlockLine[] {
 }
 
 /**
- * The "Git setup" block of `b6p auth setup-git`: one line per host git asks b6p alone for, the file written, then
- * what is still in the way and any reset left behind. `null` when there is nothing to say.
+ * The hosts this setup wrote that another helper still answers too: named, so a write is never left unsaid. Why they
+ * are not in full effect is in their own warnings.
+ * @lastreviewed null
+ */
+function writtenOnlyLines(result: GitCredentialSetupResult): BlockLine[] {
+  const blocked = result.added.filter((h) => !isSetUp(result, h));
+  return blocked.length === 0
+    ? []
+    : [
+        plain("b6p's entries were written, but are not in full effect yet, for:"),
+        ...blocked.map((h) => plain(`- ${h}`)),
+      ];
+}
+
+/**
+ * The "Git setup" block of `b6p auth setup-git`: one line per host git asks b6p alone for, the hosts written but not in
+ * full effect, the file written, then what is still in the way and any reset left behind. `null` when there is nothing to say.
  * @param result What `core.gitCredential.setupGit` returned
  * @param file The git config file written, or `null` when nothing was written
  * @lastreviewed null
@@ -180,6 +195,7 @@ export function setupBlock(result: GitCredentialSetupResult, file: string | null
     lines.push(plain(changed ? "git now uses b6p's token for:" : "Nothing changed. git already uses b6p's token for:"));
   }
   lines.push(...added.map(ok), ...already.map((h) => ok(changed ? `${h} (already set up)` : h)));
+  lines.push(...writtenOnlyLines(result));
   if (changed && file !== null) {
     lines.push(plain(`Written to ${file}`));
   }
@@ -189,7 +205,8 @@ export function setupBlock(result: GitCredentialSetupResult, file: string | null
 
 /**
  * What `b6p auth setup-git` says after replacing the held-back helpers: only what the second setup changed, since the
- * first one's report is still on screen.
+ * first one's report is still on screen. A site that was held back and is now answered through the `*.bluestep.net`
+ * entry changed too, though nothing was written for it by name.
  * @param again The second setup's result
  * @param first The first setup's, already reported
  * @param file The git config file written, or `null` when nothing was written; said only when the first report did not
@@ -203,9 +220,12 @@ export function replacedBlock(
   const said = new Set(
     [...notSetUpLines(first), ...first.keptResets.map(keptResetLine)].map((line) => JSON.stringify(line))
   );
-  const lines = (
-    setupBlock({ ...again, alreadyConfigured: [] }, first.added.length === 0 ? file : null)?.lines ?? []
-  ).filter((line) => !said.has(JSON.stringify(line)));
+  const wasHeld = new Set(first.heldBack.map((h) => h.host));
+  const released = again.alreadyConfigured.filter((h) => wasHeld.has(h) && isSetUp(again, h));
+  const changed = { ...again, added: [...again.added, ...released], alreadyConfigured: [] };
+  const lines = (setupBlock(changed, first.added.length === 0 ? file : null)?.lines ?? []).filter(
+    (line) => !said.has(JSON.stringify(line))
+  );
   return { heading: HEADING, lines: lines.length > 0 ? lines : [plain("Nothing more had to be written.")] };
 }
 
@@ -253,6 +273,7 @@ export function autoSetupBlocks(result: GitCredentialSetupResult, file: string |
   if (cut.length > 0) {
     lines.push(plain("git now uses this token for:"), ...cut.map(ok));
   }
+  lines.push(...writtenOnlyLines(result));
   if (result.added.length > 0 && file !== null) {
     lines.push(plain(`Written to ${file}`));
   }
@@ -455,7 +476,8 @@ const KEPT_HELPERS = [
 
 /**
  * One held-back row: the helpers git asks for it now. A helper is named as is; a conditional include's key
- * (`includeif.<condition>.path`) is named as the include whose file may add one. When git asks another helper as well
+ * (`includeif.<condition>.path`) is named as the include whose file may add one. Core names neither for a site that
+ * only follows the `*.bluestep.net` decision, so that is the reason given. When git asks another helper as well
  * as b6p there, that it could see the token is said too, as a warning in every mode.
  * @lastreviewed null
  */
@@ -468,6 +490,9 @@ function heldBackLine(held: GitCredentialHeldBack, status: GitCredentialHostStat
       `${helpers.length > 0 ? "and" : "git asks"} whatever the file named by ${quoted(includes)} adds where its condition holds`,
       "(a conditional include in your git config)"
     );
+  }
+  if (held.helpers.length === 0) {
+    details.push("Not changed: b6p replaces the helpers of all BlueStep sites together or not at all.");
   }
   const exposed = status !== undefined && !status.configured ? status.alsoAsked : [];
   if (exposed.length > 0) {

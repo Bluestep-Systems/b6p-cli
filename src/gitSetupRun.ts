@@ -102,6 +102,10 @@ export async function runSetupGit(ctx: CliContext): Promise<void> {
         say(ctx, replacedBlock(again, first, await fileOf(again)), leftAloneBlock(again, true));
         return again;
       },
+    }).catch((err: unknown) => {
+      // Ctrl-C at the question, or a second setup that failed: the first one stands, so its notes are still due.
+      say(ctx, setupNote(first, false));
+      throw err;
     });
     say(ctx, setupNote(result, result !== first));
     ctx.emitJson({ ...result, file: await fileOf(result) });
