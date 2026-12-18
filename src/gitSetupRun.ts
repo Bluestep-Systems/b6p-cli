@@ -10,28 +10,38 @@ import * as fs from "node:fs";
 import { withCore, type CliContext } from "./context";
 import {
   B6P_NOT_ON_PATH,
+  OFFER_HINT,
+  REPLACE_CHOICES,
   REPLACE_QUESTION,
-  SETUP_GIT_COMMAND,
+  REPLACE_TURN,
+  autoSetupBlocks,
   b6pOnPath,
   cloneHint,
-  describeAutoSetup,
-  helpersCutFor,
-  partialSetupLine,
   describeGitSetupError,
-  describeNoHosts,
-  describeRemoval,
-  describeSetup,
-  keptHelpersLines,
+  helpersCutFor,
+  keptHelpersBlock,
+  leftAloneBlock,
+  noHostsBlock,
+  notOnPathBlock,
+  offerBlock,
+  partialSetupBlock,
+  partialSetupLine,
+  partialUnknownBlock,
+  partialUnknownLine,
+  removalBlock,
+  replacedBlock,
+  setupBlock,
+  setupFailedBlock,
+  setupNote,
   statusHint,
-  type GitSetupLines,
 } from "./gitSetup";
+import type { Block } from "./terminalStyle";
 
-function say(ctx: CliContext, lines: GitSetupLines): void {
-  for (const line of lines.info) {
-    ctx.prompt.info(line);
-  }
-  for (const line of lines.warn) {
-    ctx.prompt.warn(line);
+function say(ctx: CliContext, ...blocks: (Block | null)[]): void {
+  for (const block of blocks) {
+    if (block !== null) {
+      ctx.prompt.block(block);
+    }
   }
 }
 
@@ -62,7 +72,7 @@ export async function runSetupGit(ctx: CliContext): Promise<void> {
     const cwd = process.cwd();
     const status = await ctx.core.gitCredential.setupStatus({ cwd });
     if (status.hosts.length === 0) {
-      say(ctx, describeNoHosts());
+      say(ctx, noHostsBlock());
       ctx.emitJson({
         added: [],
         alreadyConfigured: [],
@@ -80,18 +90,20 @@ export async function runSetupGit(ctx: CliContext): Promise<void> {
     const fileOf = async (r: GitCredentialSetupResult): Promise<string | null> =>
       r.added.length > 0 ? await gitConfigRunner().globalFile() : null;
     ctx.spinner.stop();
-    say(ctx, describeSetup(first, await fileOf(first)));
+    const interactive = process.stdin.isTTY === true && !ctx.globalOpts.yes && !ctx.globalOpts.json;
+    say(ctx, setupBlock(first, await fileOf(first)), leftAloneBlock(first, !interactive));
     const result = await settleHeldBack({
       first,
-      interactive: process.stdin.isTTY === true && !ctx.globalOpts.yes && !ctx.globalOpts.json,
-      confirm: (message, options) => ctx.prompt.confirm(message, options),
-      info: (message) => ctx.prompt.info(message),
+      interactive,
+      confirm: (message, options) => ctx.prompt.confirm(message, options, { inlineChoices: REPLACE_CHOICES }),
+      block: (block) => ctx.prompt.block(block),
       replace: async () => {
         const again = await ctx.core.gitCredential.setupGit({ cwd, replaceSiteHelpers: true });
-        say(ctx, describeSetup(again, await fileOf(again)));
+        say(ctx, replacedBlock(again, first, await fileOf(again)), leftAloneBlock(again, true));
         return again;
       },
     });
+    say(ctx, setupNote(result, result !== first));
     ctx.emitJson({ ...result, file: await fileOf(result) });
   });
 }
@@ -106,29 +118,28 @@ export interface HeldBackSettle {
   /** Whether a person can answer a question: stdin is a TTY, and neither `--yes` nor `--json` was given. */
   interactive: boolean;
   confirm(message: string, options: string[]): Promise<string | undefined>;
-  info(message: string): void;
+  block(block: Block): void;
   /** Set up again with `replaceSiteHelpers: true`, and say its result. */
   replace(): Promise<GitCredentialSetupResult>;
 }
 
 /**
  * When setup held back a BlueStep site's row (another helper answers for it), ask whether b6p should take it over.
- * Yes sets up again, replacing; no, `--yes`, `--json` and a terminal nobody is at all keep the other helpers and say
- * how to replace them later. `--yes` never replaces. Returns the result that stands.
+ * Yes sets up again, replacing; no, `--yes`, `--json` and a terminal nobody is at all keep the other helpers. How to
+ * replace them later is said here after a no, and by the first report when nobody is asked. `--yes` never replaces.
+ * Returns the result that stands.
  * @lastreviewed null
  */
 export async function settleHeldBack(settle: HeldBackSettle): Promise<GitCredentialSetupResult> {
-  const held: readonly GitCredentialHeldBack[] = settle.first.heldBack;
-  if (held.length === 0) {
+  if (settle.first.heldBack.length === 0 || !settle.interactive) {
     return settle.first;
   }
+  settle.block(REPLACE_TURN);
   // The default is the first option: leaving helpers alone is the safe answer.
-  if (settle.interactive && (await settle.confirm(REPLACE_QUESTION, ["No", "Yes"])) === "Yes") {
+  if ((await settle.confirm(REPLACE_QUESTION, ["No", "Yes"])) === "Yes") {
     return settle.replace();
   }
-  for (const line of keptHelpersLines(held)) {
-    settle.info(line);
-  }
+  settle.block(keptHelpersBlock());
   return settle.first;
 }
 
@@ -140,7 +151,7 @@ export async function runRemoveGit(ctx: CliContext): Promise<void> {
   await runGitSetup(ctx, async () => {
     const result = await ctx.core.gitCredential.removeGit();
     ctx.spinner.stop();
-    say(ctx, describeRemoval(result));
+    say(ctx, removalBlock(result));
     ctx.emitJson(result);
   });
 }
@@ -175,11 +186,8 @@ export interface GitSetupAuto {
   b6pOnPath(): boolean;
   /** Run core's setup and name the file it wrote (`null` when nothing was written or git does not say). */
   setup(): Promise<{ result: GitCredentialSetupResult; file: string | null }>;
-  info(message: string): void;
-  warn(message: string): void;
+  block(block: Block): void;
 }
-
-export const OFFER_HINT = `To let plain git pull and git push use this token, run \`${SETUP_GIT_COMMAND}\`.`;
 
 /**
  * What {@link autoGitSetup} found or did, for the `git` field of `b6p auth set --json` and `b6p auth login --json`.
@@ -238,21 +246,17 @@ export async function autoGitSetup(auto: GitSetupAuto): Promise<GitSetupOutcome>
     return outcome(status.configured, null);
   }
   if (auto.mode === "never" || (auto.mode === "auto" && !auto.interactive)) {
-    auto.info(OFFER_HINT);
+    auto.block(offerBlock());
     return outcome(false, OFFER_HINT);
   }
   if (!auto.b6pOnPath()) {
-    auto.warn(B6P_NOT_ON_PATH);
+    auto.block(notOnPathBlock());
     return outcome(false, B6P_NOT_ON_PATH);
   }
   try {
     const { result, file } = await auto.setup();
-    const lines = describeAutoSetup(result, file);
-    for (const line of lines.info) {
-      auto.info(line);
-    }
-    for (const line of lines.warn) {
-      auto.warn(line);
+    for (const block of autoSetupBlocks(result, file)) {
+      auto.block(block);
     }
     return {
       configured: result.hosts.every((h) => h.configured),
@@ -274,31 +278,17 @@ export async function autoGitSetup(auto: GitSetupAuto): Promise<GitSetupOutcome>
       after = null;
     }
     if (after === null) {
-      const line = partialUnknownLine(why);
-      auto.warn(line);
-      return outcome(null, line);
+      auto.block(partialUnknownBlock(why));
+      return outcome(null, partialUnknownLine(why));
     }
     const written = after.hosts.filter((h) => h.configured && !before.has(h.host)).map((h) => h.host);
     if (written.length > 0) {
-      const line = partialSetupLine(written, why);
-      auto.warn(line);
-      return outcome(after.configured, line, written);
+      auto.block(partialSetupBlock(written, why));
+      return outcome(after.configured, partialSetupLine(written, why), written);
     }
-    auto.warn(`git was not set up to use this token: ${why}`);
-    auto.info(OFFER_HINT);
+    auto.block(setupFailedBlock(why));
     return outcome(after.configured, OFFER_HINT);
   }
-}
-
-/**
- * The warning when setup failed and git could not be read again, so nobody knows how much was written.
- * @lastreviewed null
- */
-function partialUnknownLine(why: string): string {
-  return (
-    `git may be partly set up: setup stopped (${why}) and git could not be read again. Run ` +
-    `\`${SETUP_GIT_COMMAND}\` to finish, or \`${SETUP_GIT_COMMAND} --remove\` to undo it.`
-  );
 }
 
 /**
@@ -341,8 +331,7 @@ export function gitSetupAfterToken(
       }
       return { result, file };
     },
-    info: (message) => ctx.prompt.info(message),
-    warn: (message) => ctx.prompt.warn(message),
+    block: (block) => ctx.prompt.block(block),
   });
 }
 

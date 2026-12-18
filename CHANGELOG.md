@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`b6p auth status`, `auth setup-git` and the git report after `auth login` and `auth set` are easier to read.**
+  The output comes in short blocks with a heading and a blank line between them, one host per line. On a terminal it
+  has color: a green check for what is fine, yellow for warnings, red for errors. The question whether to replace
+  another credential helper has its own block that says what each answer does, then `Replace them? [yes/No]`; the
+  answers and the default (no) are the same. After a yes, `setup-git` says only what changed, and its notes come once,
+  at the end. `auth status --check` describes the token once, with the gateway's answer for its name and expiry.
+- Warnings and errors of every command are yellow and red on a terminal; there a warning starts with `!` instead of
+  `WARNING:`. Output is plain text, `WARNING:` included, when stdout or stderr is not a terminal, when `NO_COLOR` is
+  set, and in CI. `--json` output, exit codes and what is written to git config are unchanged.
+
 ## [1.15.0] — 2026-12-18
 
 Needs b6p-core 1.15.0.

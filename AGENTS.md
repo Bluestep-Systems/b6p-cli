@@ -120,15 +120,21 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   (`autoGitSetup` in [src/gitSetupRun.ts](src/gitSetupRun.ts); stdin a TTY, no `--yes`, no `--json`). Piped,
   `--yes` and `--json` runs get the hint and no git config written: setup's empty `helper =` stops the user's own
   helpers for those hosts, and a CI runner or agent never agreed to that. `--setup-git` opts a script in,
-  `--no-setup-git` opts a terminal out (`gitSetupMode`). What changed is said in full (`describeAutoSetup`): hosts,
+  `--no-setup-git` opts a terminal out (`gitSetupMode`). What changed is said in full (`autoSetupBlocks`): hosts,
   file, how to undo it, the helpers no longer asked (`otherHelpers`) and kept resets, the same facts
   `b6p auth setup-git` prints. It never fails the command (the token is stored by then): a failed setup is a warning,
   and one that stopped partway reads git again and names the hosts written (`partialSetupLine`), never "not set up".
   With no `b6p` on the `PATH` (`b6pOnPath`, a file check that runs nothing) it writes nothing and warns: git runs the
   helper by name. Do not bring the question back: a prompt after the Enter prompt is where the doubled echo lived.
-  It never passes `replaceSiteHelpers`, `--setup-git` included: a held-back site is reported (`describeHeldBack`,
-  `keptHelpersLines`) and replacing it is `b6p auth setup-git`'s question (`settleHeldBack`).
+  It never passes `replaceSiteHelpers`, `--setup-git` included: a held-back site is reported (`leftAloneBlock`) and replacing it is `b6p auth setup-git`'s question (`settleHeldBack`).
   Under `--json` the `git` field is `{ configured, hint, added, otherHelpers, keptResets, heldBack }`.
+- **Reports are blocks** ([src/terminalStyle.ts](src/terminalStyle.ts), printed by `CliPrompt.block`): a blank line, a short
+  heading, one fact per line, with a tone (`ok`, `warn`, `error`, `plain`). `auth status`, `auth setup-git` and the git
+  report after `auth login` / `auth set` use them; write a new report the same way, as a pure function that returns a
+  `Block`, tested through `renderBlock(block, false)`. Never write an escape code by hand: color is decided once, by
+  `colorEnabled` (both streams a terminal, no `NO_COLOR`, no `CI`), through Node's own `styleText`, no dependency.
+  Blocks are not shown under `--json`, so a line the user must see there too carries `alert`, printed as one
+  `WARNING:` line. `--json`'s `hint` texts stay one line each (`B6P_NOT_ON_PATH`, `partialSetupLine`), apart from the block's wording.
 - **A readline interface closed on purpose keeps its `close` listeners** (`CliPrompt.discardRL` marks it instead):
   one of them is readline's own, and without it the closed interface stays on stdin and echoes every key of the next
   prompt a second time.

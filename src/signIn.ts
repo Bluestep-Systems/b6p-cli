@@ -7,6 +7,8 @@ import type {
   GatewaySignInStatus,
 } from "@bluestep-systems/b6p-core";
 import type { BrowserBlocker } from "./browser";
+import { detectShellDialect, shellQuote, type ShellDialect } from "./pushOutcome";
+import type { Block, BlockLine } from "./terminalStyle";
 
 /**
  * The wording of `b6p auth login`, `logout`, `refresh`, `status` and the renewal before gateway commands, as pure
@@ -287,42 +289,76 @@ export function logoutLines(result: GatewayLogoutResult, gateway: string | null)
 }
 
 /**
- * The sign-in part of `b6p auth status` (design §1.7), offline: a heading with the gateway, then one line per fact.
+ * What `b6p auth status --check` learned about the stored token from the gateway: its own row, or `null` when it may
+ * not read it (that needs `tokens:self`).
  * @lastreviewed null
  */
-export function statusLines(status: GatewaySignInStatus): string[] {
-  const out = [hostOf(status.gateway)];
+export type LiveToken = { alias: string; expiresAt: string | null; refreshable: boolean } | null;
+
+/**
+ * The sign-in block of `b6p auth status` (design §1.7): the gateway, then one line per fact about the stored token.
+ * Offline it is what b6p stored; after `--check`, the gateway's own answer (`live`) is used for the name and the
+ * expiry, so the token is described once.
+ * @param live The token's row from `--check`; `undefined` when the gateway was not asked or could not say
+ * @param dialect How to quote the alias in the printed rotate command: it may hold any punctuation
+ * @lastreviewed null
+ */
+export function statusBlock(
+  status: GatewaySignInStatus,
+  live?: LiveToken,
+  dialect: ShellDialect = detectShellDialect()
+): Block {
+  const heading = `Gateway - ${hostOf(status.gateway)}`;
   if (!status.signedIn) {
-    out.push("  X Not signed in. Run `b6p auth login` (or `b6p auth set` with a token from My Account).");
-    return out;
+    const details = ["Run `b6p auth login` (or `b6p auth set` with a token from My Account)."];
+    return { heading, lines: [{ tone: "error", text: "Not signed in.", details }] };
   }
-  const masked = status.tokenPrefix === null ? "(not a platform token)" : `${status.tokenPrefix}************`;
-  if (status.method === "pasted") {
-    out.push("  ✓ Token stored (pasted with `b6p auth set`)");
-    out.push(`  - Token: ${masked}`);
-    return out;
-  }
+  const pasted = status.method === "pasted";
   const as = who(status.account);
-  out.push(as === null ? "  ✓ Signed in (browser sign-in)" : `  ✓ Signed in as ${as} (browser sign-in)`);
-  out.push(`  - Token: ${masked}${status.alias === null ? "" : ` "${status.alias}"`}`);
-  if (status.scopes !== null) {
-    out.push(`  - Scopes: ${status.scopes.join(", ")}`);
+  const alias = live?.alias ?? status.alias;
+  const masked = status.tokenPrefix === null ? "(not a platform token)" : `${status.tokenPrefix}************`;
+  const details = [`Token:   ${masked}${alias === null ? "" : ` "${alias}"`}`];
+  const text = pasted
+    ? "Token stored (pasted with `b6p auth set`)"
+    : `Signed in${as === null ? "" : ` as ${as}`} (browser sign-in)`;
+  const lines: BlockLine[] = [{ tone: "ok", text, details }];
+  if (!pasted && status.scopes !== null) {
+    details.push(`Scopes:  ${status.scopes.join(", ")}`);
   }
-  if (status.expiresAt === null) {
-    out.push("  - Never expires");
-  } else if (status.expired === true) {
-    out.push(`  X Expired ${dateOf(status.expiresAt)}. Run \`b6p auth login\` to sign in again.`);
-  } else if (status.refreshable === true) {
-    out.push(`  - Expires ${dateOf(status.expiresAt)}; renews itself while you use b6p`);
+  const expires = (iso: string | null, rest: string): string =>
+    `Expires: ${iso === null ? "never" : dateOf(iso)}${rest}`;
+  const renews = "; renews itself while you use b6p";
+  if (live) {
+    if (!live.refreshable) {
+      details.push(expires(live.expiresAt, "; not refreshable"));
+    } else if (pasted) {
+      details.push(
+        expires(live.expiresAt, "; refreshable"),
+        `For a new expiry: \`b6p auth token rotate --tokenid ${shellQuote(live.alias, dialect)} --days 90\``
+      );
+    } else {
+      details.push(expires(live.expiresAt, live.expiresAt === null ? "" : renews));
+    }
+  } else if (pasted) {
+    if (live === null) {
+      details.push("Expires: unknown (reading it needs the tokens:self scope)");
+    }
+  } else if (status.expiresAt !== null && status.expired === true) {
+    lines.push({
+      tone: "error",
+      text: `Expired ${dateOf(status.expiresAt)}. Run \`b6p auth login\` to sign in again.`,
+    });
   } else {
-    out.push(`  - Expires ${dateOf(status.expiresAt)}`);
+    details.push(expires(status.expiresAt, status.expiresAt !== null && status.refreshable === true ? renews : ""));
   }
-  if (status.onConfiguredGateway === false) {
-    out.push(
-      `  ! Made by ${hostOf(status.signedInGateway)}, but b6p is set to use ${hostOf(status.gateway)}: run \`b6p auth login\` to sign in there.`
-    );
+  if (!pasted && status.onConfiguredGateway === false) {
+    lines.push({
+      tone: "warn",
+      text: `Made by ${hostOf(status.signedInGateway)}, but b6p is set to use ${hostOf(status.gateway)}.`,
+      details: ["Run `b6p auth login` to sign in there."],
+    });
   }
-  return out;
+  return { heading, lines };
 }
 
 /**

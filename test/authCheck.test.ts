@@ -11,7 +11,8 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Err, FakeGateway, type GatewayMcpCheck } from "@bluestep-systems/b6p-core";
-import { describeAuthCheck, runAuthCheck, type AuthCheck } from "../src/authCheck";
+import { describeAuthCheck, liveToken, runAuthCheck, type AuthCheck } from "../src/authCheck";
+import { renderBlock } from "../src/terminalStyle";
 import { isolatedEnv } from "./isolatedEnv";
 
 const CLI = path.resolve(__dirname, "../dist/cli.js");
@@ -109,11 +110,17 @@ test("a live token with mcp, kb:read and tokens:self passes, with its expiry and
 
   const human = await b6p(["auth", "status", "--check"]);
   assert.equal(human.code, 0, human.stderr);
-  assert.match(human.stderr, /mcp scope yes, kb:read scope yes/);
-  assert.match(human.stderr, /Token "laptop" expires 2099-01-01.*refreshable/);
+  assert.match(
+    human.stderr,
+    /\n\nGateway check\n {2}✓ The gateway accepts the token .+\n {2}✓ mcp scope\n {2}✓ kb:read scope\n\n/
+  );
+  assert.match(human.stderr, /Expires: 2099-01-01; refreshable\n/);
+  assert.match(human.stderr, /`b6p auth token rotate --tokenid laptop --days 90`/);
+  assert.equal(human.stderr.match(/"laptop"/g)?.length, 1, "the token is described once");
+  assert.equal(human.stderr.match(/2099-01-01/g)?.length, 1);
   // The status lines show the prefix, masked (`b6pt_************`), never any of the token after it.
   assert.doesNotMatch(human.stdout + human.stderr, /b6pt_[A-Za-z0-9]/);
-  assert.match(human.stderr, /Token: b6pt_\*{12}/);
+  assert.match(human.stderr, /Token: {3}b6pt_\*{12} "laptop"/);
 });
 
 test("a token without mcp fails: scope-missing names mcp", async () => {
@@ -144,7 +151,7 @@ test("without tokens:self: kb:read comes from core's listing, the expiry is unkn
   assert.equal(r.body.check.token, null);
   assert.deepEqual(r.body.check.scopes, { mcp: true, "kb:read": true });
   const human = await b6p(["auth", "status", "--check"]);
-  assert.match(human.stderr, /Expiry unknown/);
+  assert.match(human.stderr, /Expires: unknown \(reading it needs the tokens:self scope\)/);
 });
 
 test("a revoked token fails with token-invalid", async () => {
@@ -252,22 +259,21 @@ test("describeAuthCheck: every failing reason has a way out, none quotes a token
   assert.equal(describeAuthCheck({ ...base, ok: true, scopes: { mcp: true, "kb:read": true } }).failure, null);
 });
 
-test("describeAuthCheck quotes the alias in the rotate command for the shell, whatever punctuation it holds", () => {
-  const ok = (alias: string): AuthCheck => ({
-    ok: true,
-    reason: null,
-    missingScope: null,
-    scopes: { mcp: true, "kb:read": true },
-    token: { alias, expiresAt: null, refreshable: true },
-    status: 200,
+test("describeAuthCheck: a scope that is missing is an error line, one that could not be told says so", () => {
+  const check: AuthCheck = {
+    ok: false,
+    reason: "scope-missing",
+    missingScope: "mcp",
+    scopes: { mcp: false, "kb:read": null },
+    token: null,
+    status: 403,
     error: null,
-  });
-  const line = (alias: string, dialect: "posix" | "powershell") =>
-    describeAuthCheck(ok(alias), dialect).info.find((l) => l.includes("rotate")) ?? "";
-  assert.match(line("laptop", "posix"), /--tokenid laptop --days 90/);
-  assert.match(line("work;home", "posix"), /--tokenid 'work;home' --days 90/);
-  assert.match(line("work;home", "powershell"), /--tokenid 'work;home' --days 90/);
-  assert.match(line("it's $(x) & y", "posix"), /--tokenid 'it'\\''s \$\(x\) & y' --days 90/);
-  assert.match(line("it's $(x) & y", "powershell"), /--tokenid 'it''s \$\(x\) & y' --days 90/);
-  assert.match(line("a b|c`d", "posix"), /--tokenid 'a b\|c`d' --days 90/);
+  };
+  assert.equal(
+    renderBlock(describeAuthCheck(check).block, false),
+    "\nGateway check\n  X mcp scope: missing\n  - kb:read scope: unknown\n"
+  );
+  assert.equal(liveToken(check), null, "the gateway answered, but the token may not read its own row");
+  assert.equal(liveToken({ ...check, reason: "unreachable" }), undefined);
+  assert.equal(liveToken({ ...check, reason: "token-invalid" }), undefined, "not a missing tokens:self scope");
 });

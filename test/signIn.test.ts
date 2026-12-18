@@ -28,9 +28,10 @@ import {
   pressEnterLine,
   refreshOutcome,
   renewFailureLine,
-  statusLines,
+  statusBlock,
   waitingLabel,
 } from "../src/signIn";
+import { renderBlock } from "../src/terminalStyle";
 
 const GW = "https://gateway.bluestep.net";
 const ADA = { name: "Ada Lovelace", login: "ada@example.test" };
@@ -286,25 +287,58 @@ test("logout lines: revoked, offline, pasted, already gone, nothing stored", () 
   );
 });
 
+/** `auth status`'s sign-in block as plain-text lines. */
+const shown = (...args: Parameters<typeof statusBlock>): string[] =>
+  renderBlock(statusBlock(...args), false).split("\n");
+const PASTED = status({ method: "pasted", tokenPrefix: "b6pt_", alias: null, account: null });
+
 test("status lines: sign-in, pasted, signed out, expired, another gateway; the token only as its masked prefix", () => {
-  assert.deepEqual(statusLines(status()), [
-    "gateway.bluestep.net",
+  assert.deepEqual(shown(status()), [
+    "",
+    "Gateway - gateway.bluestep.net",
     "  ✓ Signed in as ada@example.test (browser sign-in)",
-    '  - Token: b6p_g_************ "b6p on laptop 2026-12-05 14:03"',
-    "  - Scopes: mcp, kb:read",
-    "  - Expires 2027-03-05; renews itself while you use b6p",
+    '    Token:   b6p_g_************ "b6p on laptop 2026-12-05 14:03"',
+    "    Scopes:  mcp, kb:read",
+    "    Expires: 2027-03-05; renews itself while you use b6p",
+    "",
   ]);
-  assert.deepEqual(statusLines(status({ method: "pasted", tokenPrefix: "b6pt_", alias: null, account: null })), [
-    "gateway.bluestep.net",
+  assert.deepEqual(shown(PASTED), [
+    "",
+    "Gateway - gateway.bluestep.net",
     "  ✓ Token stored (pasted with `b6p auth set`)",
-    "  - Token: b6pt_************",
+    "    Token:   b6pt_************",
+    "",
   ]);
-  assert.match(statusLines(SIGNED_OUT).join("\n"), /X Not signed in\. Run `b6p auth login`/);
-  assert.match(statusLines(status({ expired: true })).join("\n"), /X Expired 2027-03-05\. Run `b6p auth login`/);
+  assert.match(shown(SIGNED_OUT).join("\n"), /X Not signed in\.\n {4}Run `b6p auth login`/);
+  assert.match(shown(status({ expired: true })).join("\n"), /X Expired 2027-03-05\. Run `b6p auth login`/);
   assert.match(
-    statusLines(status({ signedInGateway: "https://gateway.myassn.com", onConfiguredGateway: false })).join("\n"),
-    /Made by gateway\.myassn\.com, but b6p is set to use gateway\.bluestep\.net/
+    shown(status({ signedInGateway: "https://gateway.myassn.com", onConfiguredGateway: false })).join("\n"),
+    /! Made by gateway\.myassn\.com, but b6p is set to use gateway\.bluestep\.net/
   );
+});
+
+test("status --check: the gateway's answer replaces what b6p stored, so the token is described once", () => {
+  const live = { alias: "renamed", expiresAt: "2027-06-01T10:00:00Z", refreshable: true };
+  const login = shown(status(), live).join("\n");
+  assert.match(login, /\*{12} "renamed"\n/);
+  assert.match(login, /Expires: 2027-06-01; renews itself while you use b6p\n/);
+  assert.doesNotMatch(login, /2027-03-05|rotate/);
+  assert.match(shown(status(), { ...live, refreshable: false }).join("\n"), /Expires: 2027-06-01; not refreshable/);
+  assert.match(shown(status(), { ...live, expiresAt: null }).join("\n"), /Expires: never\n/);
+  // The gateway could not say: what b6p stored stands.
+  assert.match(shown(status(), null).join("\n"), /Expires: 2027-03-05; renews itself/);
+  assert.match(shown(PASTED, null).join("\n"), /Expires: unknown \(reading it needs the tokens:self scope\)/);
+});
+
+test("status --check quotes the alias in the rotate command for the shell, whatever punctuation it holds", () => {
+  const line = (alias: string, dialect: "posix" | "powershell") =>
+    shown(PASTED, { alias, expiresAt: null, refreshable: true }, dialect).find((l) => l.includes("rotate")) ?? "";
+  assert.match(line("laptop", "posix"), /--tokenid laptop --days 90/);
+  assert.match(line("work;home", "posix"), /--tokenid 'work;home' --days 90/);
+  assert.match(line("work;home", "powershell"), /--tokenid 'work;home' --days 90/);
+  assert.match(line("it's $(x) & y", "posix"), /--tokenid 'it'\\''s \$\(x\) & y' --days 90/);
+  assert.match(line("it's $(x) & y", "powershell"), /--tokenid 'it''s \$\(x\) & y' --days 90/);
+  assert.match(line("a b|c`d", "posix"), /--tokenid 'a b\|c`d' --days 90/);
 });
 
 test("renewal: one line on failure, nothing otherwise", () => {

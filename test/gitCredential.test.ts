@@ -1,5 +1,5 @@
 // Spec for b6p as git's credential helper: `b6p auth git-credential` (run by git), `b6p auth
-// setup-git`, the git line of `b6p auth status`, the setup after `b6p auth set` and the hints after
+// setup-git`, the git block of `b6p auth status`, the setup after `b6p auth set` and the hints after
 // a pull. Behaviour is core's (`core.gitCredential`); this pins the wiring and the wording.
 //
 // Every run that reaches git uses a throwaway HOME, XDG_CONFIG_HOME and GIT_CONFIG_GLOBAL, and
@@ -23,19 +23,22 @@ import { nodeGuardExitCode } from "../src/nodeGuard";
 import {
   B6P_NOT_ON_PATH,
   b6pOnPath,
-  bypassedHelpersLine,
+  OFFER_HINT,
+  REPLACE_TURN,
+  autoSetupBlocks,
   cloneHint,
-  describeAutoSetup,
   describeGitSetupError,
-  describeRemoval,
-  describeSetup,
-  gitStatusLine,
+  gitStatusBlock,
   keptResetLine,
+  leftAloneBlock,
   partialSetupLine,
+  removalBlock,
+  replacedBlock,
+  setupBlock,
+  setupNote,
   statusHint,
 } from "../src/gitSetup";
 import {
-  OFFER_HINT,
   autoGitSetup,
   gitSetupAfterToken,
   gitSetupMode,
@@ -45,6 +48,7 @@ import {
   type GitSetupAuto,
 } from "../src/gitSetupRun";
 import { CliPrompt } from "../src/providers/CliPrompt";
+import { renderBlock, type Block } from "../src/terminalStyle";
 import { isolatedEnv } from "./isolatedEnv";
 
 const CLI = path.resolve(__dirname, "../dist/cli.js");
@@ -195,11 +199,19 @@ test("the helper is recognised by position only: `auth git-credential ...`, not 
 
 // ── Unit: held-back helpers ───────────────────────────────────────────
 
+/** Blocks as plain text, as a pipe gets them. */
+const text = (...blocks: (Block | null)[]): string =>
+  blocks.map((b) => (b === null ? "" : renderBlock(b, false))).join("");
+/** What the same blocks write under --json: their alerts only. */
+const alerts = (...blocks: (Block | null)[]): string[] =>
+  blocks.flatMap((b) => b?.lines ?? []).flatMap((l) => (l.alert === undefined ? [] : [l.alert]));
+const KEPT = "Those sites keep their helpers.\n  To replace them later, run `b6p auth setup-git` and answer yes.\n";
+
 const HELD = { host: "*.bluestep.net", helpers: ["store", "includeif.gitdir:~/work/.path"] };
 
 function settleSpec(over: Partial<Parameters<typeof settleHeldBack>[0]> = {}) {
   const asked: string[] = [];
-  const said: string[] = [];
+  const said: Block[] = [];
   let replaced = 0;
   const first = setupResult({ heldBack: [HELD] });
   const spec = {
@@ -209,7 +221,7 @@ function settleSpec(over: Partial<Parameters<typeof settleHeldBack>[0]> = {}) {
       asked.push(message);
       return "Yes";
     },
-    info: (m: string) => said.push(m),
+    block: (b: Block) => said.push(b),
     replace: async () => {
       replaced++;
       return setupResult({ heldBack: [] });
@@ -220,22 +232,23 @@ function settleSpec(over: Partial<Parameters<typeof settleHeldBack>[0]> = {}) {
 }
 
 test("held back: the report names per host what git asks now, an includeif key as a conditional include", () => {
-  const lines = describeSetup(
-    setupResult({ heldBack: [HELD], hosts: [host({ host: "*.bluestep.net", configured: false })] }),
-    "/g"
+  const held = setupResult({ heldBack: [HELD], hosts: [host({ host: "*.bluestep.net", configured: false })] });
+  const block = leftAloneBlock(held, false);
+  assert.equal(
+    text(block),
+    [
+      "",
+      "Left alone",
+      "  Another git credential helper already answers for these BlueStep sites:",
+      "  ! *.bluestep.net: git asks `store`",
+      "    and whatever the file named by `includeif.gitdir:~/work/.path` adds where its condition holds",
+      "    (a conditional include in your git config)",
+      "",
+    ].join("\n")
   );
-  assert.ok(
-    lines.info.some((l) =>
-      l.includes(
-        "git currently asks these for *.bluestep.net: `store`, and whatever the file named by `includeif.gitdir:~/work/.path` adds"
-      )
-    )
-  );
-  assert.deepEqual(lines.warn, []);
-  assert.deepEqual(
-    describeSetup(setupResult(), "/g").info.filter((l) => l.startsWith("Left alone")),
-    []
-  );
+  assert.deepEqual(alerts(block), []);
+  assert.ok(text(leftAloneBlock(held, true)).endsWith(KEPT), "nobody is asked: how to replace them later");
+  assert.equal(leftAloneBlock(setupResult(), true), null);
 });
 
 test("held back and interactive: the question says what replacing does; yes sets up again replacing", async () => {
@@ -243,9 +256,12 @@ test("held back and interactive: the question says what replacing does; yes sets
   const result = await settleHeldBack(t.spec);
   assert.equal(t.replaced(), 1);
   assert.deepEqual(result.heldBack, []);
-  assert.equal(t.asked.length, 1);
-  assert.match(t.asked[0], /Let b6p answer for these sites instead\? Git then asks b6p, and not the helpers listed/);
-  assert.deepEqual(t.said, []);
+  assert.deepEqual(t.asked, ["Replace them?"]);
+  assert.deepEqual(t.said, [REPLACE_TURN], "what each answer does comes before the question");
+  assert.match(text(REPLACE_TURN), /YOUR TURN - Let b6p answer for these sites instead\?/);
+  assert.match(text(REPLACE_TURN), /Yes: git asks b6p for them, and no longer the helpers in your system and global/);
+  assert.match(text(REPLACE_TURN), /the gateway does not vouch for then gets no credential from them/);
+  assert.match(text(REPLACE_TURN), /No: {2}nothing changes\./);
 });
 
 test("held back: no keeps the helpers and says how to replace later", async () => {
@@ -253,10 +269,8 @@ test("held back: no keeps the helpers and says how to replace later", async () =
   const result = await settleHeldBack(t.spec);
   assert.equal(t.replaced(), 0);
   assert.equal(result, t.first);
-  assert.deepEqual(t.said, [
-    "Those sites keep their helpers.",
-    "To replace them later, run `b6p auth setup-git` and answer yes.",
-  ]);
+  assert.equal(t.said.length, 2);
+  assert.equal(text(t.said[1]), `\n  ${KEPT}`);
 });
 
 test("held back: --yes, --json and no terminal never ask and never replace", async () => {
@@ -264,7 +278,7 @@ test("held back: --yes, --json and no terminal never ask and never replace", asy
   await settleHeldBack(t.spec);
   assert.equal(t.asked.length, 0);
   assert.equal(t.replaced(), 0);
-  assert.equal(t.said.length, 2);
+  assert.deepEqual(t.said, [], "the first report says how to replace them later");
 });
 
 test("nothing held back: no question, no replace, nothing said", async () => {
@@ -281,9 +295,7 @@ async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; type
   const input = new PassThrough();
   const output = new PassThrough();
   const prompt = new CliPrompt({ autoYes: opts.yes, json: opts.json, input, output });
-  const info: string[] = [];
   const json: unknown[] = [];
-  prompt.info = (m: string) => void info.push(m);
   const heldStatus = status({ hosts: [host({ host: "*.bluestep.net", source: "site-domain", configured: false })] });
   const ctx = {
     core: {
@@ -320,7 +332,7 @@ async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; type
     }
     prompt.close();
   }
-  return { calls, info, json };
+  return { calls, shown: String(output.read() ?? ""), json };
 }
 
 test("runSetupGit with a row held back: --yes, --json and no TTY never replace", async () => {
@@ -334,17 +346,54 @@ test("runSetupGit with a row held back: --yes, --json and no TTY never replace",
     assert.deepEqual(r.calls, [{ cwd: process.cwd() }], JSON.stringify(o));
     assert.equal(r.json.length, 1);
     assert.deepEqual((r.json[0] as { heldBack: unknown[] }).heldBack, [HELD]);
+    assert.doesNotMatch(r.shown, /YOUR TURN|Replace them/);
+    assert.equal(r.shown.includes(KEPT), o.json !== true, JSON.stringify(o));
   }
 });
 
 test("runSetupGit in a terminal: Enter is the default and means no; typing yes replaces", async () => {
   const enter = await runHeld({ tty: true, typed: "\n" });
   assert.equal(enter.calls.length, 1);
-  assert.ok(enter.info.includes("Those sites keep their helpers."));
+  assert.ok(enter.shown.includes("\nReplace them? [yes/No]: "), enter.shown);
+  assert.ok(enter.shown.includes(KEPT), enter.shown);
   const no = await runHeld({ tty: true, typed: "no\n" });
   assert.equal(no.calls.length, 1);
   const yes = await runHeld({ tty: true, typed: "yes\n" });
   assert.deepEqual(yes.calls, [{ cwd: process.cwd() }, { cwd: process.cwd(), replaceSiteHelpers: true }]);
+  // The answers taken are the same as before the prompt was reworded: whole words only.
+  const y = await runHeld({ tty: true, typed: "y\n" });
+  assert.equal(y.calls.length, 1);
+  assert.match(y.shown, /"y" is not one of the answers \(No, Yes\), so none was chosen\./);
+});
+
+test("the report after a yes says only what changed, and the notes come once, last", () => {
+  const u1 = "u1.bluestep.net";
+  const stuck = host({ host: "u2.bluestep.net", configured: false, alsoAsked: ["cache"] });
+  const first = setupResult({
+    added: [u1],
+    alreadyConfigured: [GATEWAY],
+    hosts: [host(), host({ host: u1 }), stuck, host({ host: "*.bluestep.net", configured: false })],
+    heldBack: [HELD],
+  });
+  const again = setupResult({
+    added: ["*.bluestep.net"],
+    alreadyConfigured: [GATEWAY, u1],
+    hosts: [host(), host({ host: u1 }), stuck, host({ host: "*.bluestep.net" })],
+  });
+  assert.equal(
+    text(replacedBlock(again, first, "/g")),
+    "\nGit setup\n  git now uses b6p's token for:\n  ✓ *.bluestep.net\n",
+    "not the hosts, the file or the warning already on screen"
+  );
+  // A site still not set up after the replacement is a new fact: said, with what to do.
+  const blocked = { ...again, hosts: [host({ host: "*.bluestep.net", configured: false, alsoAsked: ["cache"] })] };
+  assert.match(text(replacedBlock(blocked, first, "/g")), /! \*\.bluestep\.net is not fully set up: git also asks `cache`/);
+  // Nothing was written before: the file is said now.
+  assert.match(text(replacedBlock(again, { ...first, added: [] }, "/g")), /Written to \/g/);
+
+  assert.match(text(setupNote(again, true)), /A helper set in a repository's own git config can still run there/);
+  assert.doesNotMatch(text(setupNote(first, false)), /repository's own git config/);
+  assert.equal(setupNote(setupResult({ hosts: [stuck] }), false), null);
 });
 
 test("the replace question lists no as the first (default) option", async () => {
@@ -356,21 +405,21 @@ test("the replace question lists no as the first (default) option", async () => 
       seen.push(options);
       return options[0];
     },
-    info: () => {},
+    block: () => {},
     replace: async () => assert.fail("Enter must not replace"),
   });
   assert.deepEqual(seen, [["No", "Yes"]]);
 });
 
 test("a held-back row keeps the token-exposure warning, without the move-your-entries advice", () => {
-  const lines = describeSetup(
-    setupResult({
-      heldBack: [HELD],
-      hosts: [host({ host: "*.bluestep.net", configured: false, alsoAsked: ["store"] })],
-    }),
-    "/g"
-  );
-  assert.deepEqual(lines.warn, [
+  const result = setupResult({
+    heldBack: [HELD],
+    hosts: [host({ host: "*.bluestep.net", configured: false, alsoAsked: ["store"] })],
+  });
+  const blocks = [setupBlock(result, "/g"), leftAloneBlock(result, false)];
+  assert.match(text(...blocks), /\n {4}`store` could see or keep the token wherever b6p answers\.\n/);
+  assert.doesNotMatch(text(...blocks), /never moves or removes/);
+  assert.deepEqual(alerts(...blocks), [
     "*.bluestep.net: git also asks `store`, which could see or keep the token wherever b6p answers.",
   ]);
 });
@@ -398,16 +447,33 @@ function status(over: Partial<GitCredentialSetupStatus> = {}): GitCredentialSetu
   return { hosts: [host({ configured: false })], configured: false, otherHelpers: [], scope: "global", ...over };
 }
 
-test("setup output names the hosts and the file written, and that a draft push still needs b6p script push", () => {
-  const lines = describeSetup(setupResult(), "/home/u/.gitconfig");
-  assert.match(lines.info[0], /Set git to use b6p's token for gateway\.bluestep\.net, in \/home\/u\/\.gitconfig\./);
-  assert.ok(lines.info.some((l) => /does not build or publish it; that still takes `b6p script push`/.test(l)));
-  assert.deepEqual(lines.warn, []);
+test("setup output: one host per line, the file written; the note says a draft push still needs b6p script push", () => {
+  const result = setupResult({
+    alreadyConfigured: ["u1.bluestep.net"],
+    hosts: [host(), host({ host: "u1.bluestep.net" })],
+  });
+  const block = setupBlock(result, "/home/u/.gitconfig");
+  assert.equal(
+    text(block),
+    [
+      "",
+      "Git setup",
+      "  git now uses b6p's token for:",
+      "  ✓ gateway.bluestep.net",
+      "  ✓ u1.bluestep.net (already set up)",
+      "  Written to /home/u/.gitconfig",
+      "",
+    ].join("\n")
+  );
+  assert.deepEqual(alerts(block), []);
+  assert.match(text(setupNote(result, false)), /does not build or publish it; that still takes `b6p script push`/);
 });
 
 test("setup output when everything was set up already says nothing changed", () => {
-  const lines = describeSetup(setupResult({ added: [], alreadyConfigured: [GATEWAY] }), null);
-  assert.match(lines.info[0], /git already uses b6p's token for gateway\.bluestep\.net; nothing changed\./);
+  assert.equal(
+    text(setupBlock(setupResult({ added: [], alreadyConfigured: [GATEWAY] }), null)),
+    "\nGit setup\n  Nothing changed. git already uses b6p's token for:\n  ✓ gateway.bluestep.net\n"
+  );
 });
 
 test("setup output warns about a host another helper still answers, naming the entry and what to do", () => {
@@ -418,12 +484,15 @@ test("setup output warns about a host another helper still answers, naming the e
     alsoAsked: ["cache"],
     others: [{ key: "credential.https://u1.bluestep.net.helper", value: "cache", file: "/repo/.git/config" }],
   });
-  const lines = describeSetup(setupResult({ added: ["u1.bluestep.net"], hosts: [host(), blocked] }), "/g");
-  assert.equal(lines.warn.length, 1);
-  assert.match(lines.warn[0], /u1\.bluestep\.net is not fully set up: git also asks `cache`/);
-  assert.match(lines.warn[0], /`credential\.https:\/\/u1\.bluestep\.net\.helper = cache` in \/repo\/\.git\/config/);
+  const block = setupBlock(setupResult({ added: ["u1.bluestep.net"], hosts: [host(), blocked] }), "/g");
+  const said = alerts(block);
+  assert.equal(said.length, 1);
+  assert.match(text(block), /\n {2}! u1\.bluestep\.net is not fully set up: git also asks `cache`/);
+  assert.doesNotMatch(text(block), /✓ u1\.bluestep\.net/);
+  assert.match(said[0], /u1\.bluestep\.net is not fully set up: git also asks `cache`/);
+  assert.match(said[0], /`credential\.https:\/\/u1\.bluestep\.net\.helper = cache` in \/repo\/\.git\/config/);
   assert.match(
-    lines.warn[0],
+    said[0],
     /move it before b6p's \[credential "https:\/\/u1\.bluestep\.net"\] section, or remove it/
   );
 });
@@ -431,31 +500,43 @@ test("setup output warns about a host another helper still answers, naming the e
 test("kept resets are reported, with why, on setup and on removal", () => {
   const shared = { url: `https://${GATEWAY}`, file: "/g", reason: "shared-key" as const };
   const unconfirmed = { url: `https://${GATEWAY}`, file: "/g", reason: "unconfirmed" as const };
-  assert.match(keptResetLine(shared), /cannot remove only b6p's/);
-  assert.match(keptResetLine(unconfirmed), /interrupted/);
-  assert.ok(describeSetup(setupResult({ keptResets: [shared] }), "/g").info.includes(keptResetLine(shared)));
+  const line = (kept: Parameters<typeof keptResetLine>[0]) => text({ heading: null, lines: [keptResetLine(kept)] });
+  assert.match(line(shared), /Left an empty `helper =` that b6p wrote for https:\/\/gateway\.bluestep\.net in \/g\./);
+  assert.match(line(shared), /cannot remove only b6p's/);
+  assert.match(line(unconfirmed), /interrupted/);
+  assert.deepEqual(setupBlock(setupResult({ keptResets: [shared] }), "/g")?.lines.at(-1), keptResetLine(shared));
 
-  const removal = describeRemoval({ removed: [`https://${GATEWAY}`], keptResets: [unconfirmed] });
-  assert.deepEqual(removal.info, [
-    `Removed b6p's git credential entries for https://${GATEWAY}.`,
-    keptResetLine(unconfirmed),
-  ]);
-  assert.deepEqual(describeRemoval({ removed: [], keptResets: [] }).info, [
-    "b6p had no git credential entries to remove.",
-  ]);
+  const removal = removalBlock({ removed: [`https://${GATEWAY}`], keptResets: [unconfirmed] });
+  assert.match(text(removal), /Removed b6p's git credential entries for:\n {2}✓ https:\/\/gateway\.bluestep\.net\n/);
+  assert.deepEqual(removal.lines.at(-1), keptResetLine(unconfirmed));
+  assert.equal(
+    text(removalBlock({ removed: [], keptResets: [] })),
+    "\nGit setup\n  b6p had no git credential entries to remove.\n"
+  );
 });
 
-test("auth status's git line: set up, not set up (and why), no host, and git too old", () => {
-  assert.equal(gitStatusLine(status({ hosts: [host()], configured: true })), "git: set up for gateway.bluestep.net.");
-  assert.equal(gitStatusLine(status()), "git: not set up for gateway.bluestep.net; run `b6p auth setup-git`.");
+test("auth status's git block: set up, not set up (and why), no host, and git too old", () => {
   assert.equal(
-    gitStatusLine(status({ hosts: [host({ configured: false, alsoAsked: ["store"] })] })),
-    "git: not set up for gateway.bluestep.net (git also asks `store`); run `b6p auth setup-git`."
+    text(gitStatusBlock(status({ hosts: [host()], configured: true }))),
+    "\nGit setup\n  ✓ gateway.bluestep.net\n"
   );
-  assert.match(gitStatusLine(status({ hosts: [] })), /^git: no host for b6p to answer yet/);
+  const mixed = [host(), host({ host: "*.bluestep.net", configured: false, alsoAsked: ["store"] })];
   assert.equal(
-    gitStatusLine({ error: "git 2.20.0 is older than 2.27.0, which this needs." }),
-    "git: cannot check (git 2.20.0 is older than 2.27.0, which this needs.)"
+    text(gitStatusBlock(status({ hosts: [...mixed, host({ host: "u1.bluestep.net", configured: false })] }))),
+    [
+      "",
+      "Git setup",
+      "  ✓ gateway.bluestep.net",
+      "  ! *.bluestep.net: not set up (git also asks `store`)",
+      "  ! u1.bluestep.net: not set up",
+      "  To set it up, run `b6p auth setup-git`.",
+      "",
+    ].join("\n")
+  );
+  assert.match(text(gitStatusBlock(status({ hosts: [] }))), /There is no host for b6p to answer git for yet/);
+  assert.equal(
+    text(gitStatusBlock({ error: "git 2.20.0 is older than 2.27.0, which this needs." })),
+    "\nGit setup\n  ! Cannot check git: git 2.20.0 is older than 2.27.0, which this needs.\n"
   );
 });
 
@@ -499,7 +580,7 @@ test("a pull's hint never fails the pull: an error is a debug line only", async 
 const NONE = { otherHelpers: [], keptResets: [], heldBack: [] };
 
 function auto(over: Partial<GitSetupAuto> = {}) {
-  const calls = { info: [] as string[], warn: [] as string[], setup: 0 };
+  const calls = { said: [] as Block[], setup: 0 };
   const a: GitSetupAuto = {
     mode: "auto",
     interactive: true,
@@ -509,8 +590,7 @@ function auto(over: Partial<GitSetupAuto> = {}) {
       calls.setup += 1;
       return { result: setupResult(), file: "/home/ada/.gitconfig" };
     },
-    info: (m) => calls.info.push(m),
-    warn: (m) => calls.warn.push(m),
+    block: (b) => calls.said.push(b),
     ...over,
   };
   return { a, calls };
@@ -522,21 +602,31 @@ test("gitSetupMode: --setup-git is always, --no-setup-git never, neither is auto
   assert.equal(gitSetupMode(undefined), "auto");
 });
 
-test("at a terminal git is set up without a question, and one line says what, where and how to undo", async () => {
+test("at a terminal git is set up without a question, and one block says what, where and how to undo", async () => {
   const { a, calls } = auto();
   assert.deepEqual(await autoGitSetup(a), { configured: true, hint: null, added: [GATEWAY], ...NONE });
   assert.equal(calls.setup, 1);
-  assert.deepEqual(calls.info, [
-    `Set git to use this token for ${GATEWAY}, in /home/ada/.gitconfig. Undo it with \`b6p auth setup-git --remove\`; skip it next time with --no-setup-git.`,
-  ]);
-  assert.deepEqual(calls.warn, []);
+  assert.equal(
+    text(...calls.said),
+    [
+      "",
+      "Git setup",
+      "  git now uses this token for:",
+      "  ✓ gateway.bluestep.net",
+      "  Written to /home/ada/.gitconfig",
+      "  To undo it, run `b6p auth setup-git --remove`.",
+      "  To skip it next time, pass --no-setup-git.",
+      "",
+    ].join("\n")
+  );
+  assert.deepEqual(alerts(...calls.said), []);
 });
 
 test("without a terminal (piped, --yes, --json) git is left alone with the hint, unless --setup-git", async () => {
   const quiet = auto({ interactive: false });
   assert.deepEqual(await autoGitSetup(quiet.a), { configured: false, hint: OFFER_HINT, added: [], ...NONE });
   assert.equal(quiet.calls.setup, 0, "CI and agents never get their git config changed unasked");
-  assert.deepEqual(quiet.calls.info, [OFFER_HINT]);
+  assert.equal(text(...quiet.calls.said), `\nGit setup\n  ${OFFER_HINT}\n`);
 
   const asked = auto({ interactive: false, mode: "always" });
   assert.deepEqual((await autoGitSetup(asked.a)).added, [GATEWAY]);
@@ -547,10 +637,10 @@ test("--no-setup-git leaves git alone at a terminal too and prints the hint", as
   const { a, calls } = auto({ mode: "never" });
   assert.deepEqual(await autoGitSetup(a), { configured: false, hint: OFFER_HINT, added: [], ...NONE });
   assert.equal(calls.setup, 0);
-  assert.deepEqual(calls.info, [OFFER_HINT]);
+  assert.equal(text(...calls.said), `\nGit setup\n  ${OFFER_HINT}\n`);
 });
 
-test("the setup line names the helpers git no longer asks and any reset left; --json carries both", async () => {
+test("the setup block names the helpers git no longer asks and any reset left; --json carries both", async () => {
   const kept = { url: `https://${GATEWAY}`, file: "/g", reason: "shared-key" as const };
   const { a, calls } = auto({
     setup: async () => ({ result: setupResult({ otherHelpers: ["manager"], keptResets: [kept] }), file: "/g" }),
@@ -558,26 +648,21 @@ test("the setup line names the helpers git no longer asks and any reset left; --
   const outcome = await autoGitSetup(a);
   assert.deepEqual(outcome.otherHelpers, ["manager"]);
   assert.deepEqual(outcome.keptResets, [kept]);
-  assert.equal(calls.info.length, 3);
-  assert.equal(calls.info[1], bypassedHelpersLine(["manager"], [GATEWAY]));
-  assert.match(
-    calls.info[1],
-    /For gateway\.bluestep\.net, git no longer asks your other credential helpers \(`manager`\)/
-  );
-  assert.equal(calls.info[2], keptResetLine(kept));
+  assert.match(text(...calls.said), /git no longer asks your other helpers \(`manager`\) for these hosts\./);
+  assert.match(text(...calls.said), /They still answer for every other host\./);
+  assert.deepEqual(calls.said[0].lines.at(-1), keptResetLine(kept));
 
   // Nothing written: the helpers are not said to be bypassed by this run.
-  const none = describeAutoSetup(setupResult({ added: [], otherHelpers: ["manager"] }), null);
-  assert.deepEqual(none, { info: [], warn: [] });
+  assert.deepEqual(autoSetupBlocks(setupResult({ added: [], otherHelpers: ["manager"] }), null), []);
 
   // Written but still blocked by a helper after b6p's: not said to be cut off there; its warning says why.
   const blocked = setupResult({
     hosts: [host({ configured: false, alsoAsked: ["manager"] })],
     otherHelpers: ["manager"],
   });
-  const lines = describeAutoSetup(blocked, "/g");
-  assert.equal(lines.info.length, 1);
-  assert.equal(lines.warn.length, 1);
+  const blocks = autoSetupBlocks(blocked, "/g");
+  assert.doesNotMatch(text(...blocks), /no longer asks|✓/);
+  assert.equal(alerts(...blocks).length, 1);
   const out = await autoGitSetup(auto({ setup: async () => ({ result: blocked, file: "/g" }) }).a);
   assert.deepEqual(out.otherHelpers, []);
 });
@@ -592,9 +677,8 @@ test("a host that is still not set up after the automatic setup is a warning, an
   });
   const outcome = await autoGitSetup(a);
   assert.equal(outcome.configured, false);
-  assert.equal(calls.info.length, 1);
-  assert.equal(calls.warn.length, 1);
-  assert.match(calls.warn[0], /u1\.bluestep\.net is not fully set up: git also asks `cache`/);
+  assert.equal(alerts(...calls.said).length, 1);
+  assert.match(text(...calls.said), /! u1\.bluestep\.net is not fully set up: git also asks `cache`/);
 });
 
 test("a setup that fails with nothing written never fails the sign-in: a warning and the hint", async () => {
@@ -605,10 +689,9 @@ test("a setup that fails with nothing written never fails the sign-in: a warning
   });
   assert.deepEqual(await autoGitSetup(a), { configured: false, hint: OFFER_HINT, added: [], ...NONE });
   // Core's words, then the command to run: never "run the command again", which here would be the sign-in.
-  assert.deepEqual(calls.warn, [
-    "git was not set up to use this token: git 2.30.0 is older than 2.42.0, which this needs.",
-  ]);
-  assert.deepEqual(calls.info, [OFFER_HINT]);
+  const why = "git was not set up to use this token: git 2.30.0 is older than 2.42.0, which this needs.";
+  assert.deepEqual(alerts(...calls.said), [why]);
+  assert.equal(text(...calls.said), `\nGit setup\n  ! ${why}\n  ${OFFER_HINT}\n`);
 });
 
 test("a setup that stops partway is said to be partial, naming the hosts already written", async () => {
@@ -629,10 +712,11 @@ test("a setup that stops partway is said to be partial, naming the hosts already
   const outcome = await autoGitSetup(a);
   const line = partialSetupLine([GATEWAY], "could not lock /home/ada/.gitconfig.");
   assert.deepEqual(outcome, { configured: false, hint: line, added: [GATEWAY], ...NONE });
-  assert.deepEqual(calls.warn, [line]);
+  assert.deepEqual(alerts(...calls.said), [line]);
+  assert.match(text(...calls.said), /entries were written for:\n {6}gateway\.bluestep\.net\n/);
   assert.match(line, /only partly set up: b6p's entries were written for gateway\.bluestep\.net/);
   assert.match(line, /Run `b6p auth setup-git` to finish, or `b6p auth setup-git --remove` to undo it\./);
-  assert.deepEqual(calls.info, [], "not the plain hint: that would read as nothing written");
+  assert.ok(!text(...calls.said).includes(OFFER_HINT), "not the plain hint: that would read as nothing written");
 });
 
 test("a setup that fails when git cannot be read again says it may be partial, never 'not set up'", async () => {
@@ -651,17 +735,17 @@ test("a setup that fails when git cannot be read again says it may be partial, n
   });
   const outcome = await autoGitSetup(a);
   assert.equal(outcome.configured, null);
-  assert.equal(calls.warn.length, 1);
-  assert.match(calls.warn[0], /^git may be partly set up: setup stopped \(disk full\)/);
-  assert.match(calls.warn[0], /`b6p auth setup-git --remove` to undo it\.$/);
-  assert.doesNotMatch(calls.warn[0], /was not set up/);
+  assert.deepEqual(alerts(...calls.said), [outcome.hint]);
+  assert.match(outcome.hint ?? "", /^git may be partly set up: setup stopped \(disk full\)/);
+  assert.match(outcome.hint ?? "", /`b6p auth setup-git --remove` to undo it\.$/);
+  assert.doesNotMatch(text(...calls.said), /was not set up/);
 });
 
 test("with no b6p on the PATH git is left alone, and a warning says why and what to do", async () => {
   const { a, calls } = auto({ b6pOnPath: () => false });
   assert.deepEqual(await autoGitSetup(a), { configured: false, hint: B6P_NOT_ON_PATH, added: [], ...NONE });
   assert.equal(calls.setup, 0, "nothing is written: git could not run the helper, and its old ones would be off");
-  assert.deepEqual(calls.warn, [B6P_NOT_ON_PATH]);
+  assert.deepEqual(alerts(...calls.said), [B6P_NOT_ON_PATH]);
   assert.match(B6P_NOT_ON_PATH, /no `b6p` on your PATH .+ then run `b6p auth setup-git`\./);
 });
 
@@ -691,7 +775,7 @@ test("nothing is done or said when git is set up, there is no host, or git canno
   ]) {
     const { a, calls } = auto({ status: s });
     await autoGitSetup(a);
-    assert.deepEqual(calls, { info: [], warn: [], setup: 0 });
+    assert.deepEqual(calls, { said: [], setup: 0 });
   }
 });
 
@@ -724,19 +808,20 @@ test("auto setup with a site held back: reported with how to replace it, no move
     keptResets: [],
     heldBack: [HELD],
   });
-  assert.ok(calls.info.includes("Left alone, because another git credential helper already answers for these BlueStep sites:"));
-  assert.ok(calls.info.some((l) => l.includes("git currently asks these for *.bluestep.net: `store`")));
-  assert.ok(calls.info.includes("Those sites keep their helpers."));
-  assert.ok(calls.info.includes("To replace them later, run `b6p auth setup-git` and answer yes."));
-  assert.ok(calls.info.some((l) => l.includes("git no longer asks your other credential helpers (`store`, `manager`)")));
-  assert.deepEqual(calls.warn, []);
+  assert.deepEqual(
+    calls.said.map((b) => b.heading),
+    ["Git setup", "Left alone"]
+  );
+  assert.match(text(calls.said[0]), /git no longer asks your other helpers \(`store`, `manager`\) for these hosts\./);
+  assert.match(text(calls.said[1]), /! \*\.bluestep\.net: git asks `store`\n/);
+  assert.ok(text(calls.said[1]).endsWith(KEPT));
+  assert.deepEqual(alerts(...calls.said), []);
 });
 
 /** `gitSetupAfterToken` on a stub core that holds `*.bluestep.net` back, with a stand-in `b6p` on the PATH. */
 async function autoHeld(mode: "auto" | "always", interactive: boolean) {
   const calls: { cwd?: string; replaceSiteHelpers?: boolean }[] = [];
-  const info: string[] = [];
-  const warn: string[] = [];
+  const said: Block[] = [];
   const heldStatus = status({ hosts: [host({ host: "*.bluestep.net", source: "site-domain", configured: false })] });
   const ctx = {
     core: {
@@ -749,7 +834,7 @@ async function autoHeld(mode: "auto" | "always", interactive: boolean) {
         },
       },
     },
-    prompt: { info: (m: string) => void info.push(m), warn: (m: string) => void warn.push(m) },
+    prompt: { block: (b: Block) => void said.push(b) },
   } as unknown as Parameters<typeof gitSetupAfterToken>[0];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "b6p-path-"));
   fs.writeFileSync(path.join(dir, process.platform === "win32" ? "b6p.cmd" : "b6p"), "");
@@ -757,7 +842,7 @@ async function autoHeld(mode: "auto" | "always", interactive: boolean) {
   process.env.PATH = dir;
   try {
     const outcome = await gitSetupAfterToken(ctx, mode, interactive);
-    return { calls, info, warn, outcome };
+    return { calls, said, outcome };
   } finally {
     process.env.PATH = before;
     fs.rmSync(dir, { recursive: true, force: true });
@@ -774,7 +859,7 @@ test("login/set with a site held back: one setupGit, never replaceSiteHelpers, r
     const label = `${mode} interactive=${interactive}`;
     assert.deepEqual(r.calls, [{ cwd: process.cwd() }], label);
     assert.ok(!("replaceSiteHelpers" in r.calls[0]), label);
-    assert.ok(r.info.includes("Those sites keep their helpers."), label);
+    assert.ok(text(...r.said).includes(KEPT), label);
     assert.deepEqual(r.outcome.heldBack, [HELD], label);
     assert.equal(r.outcome.configured, false, label);
     assert.deepEqual(r.outcome.otherHelpers, [], label);
@@ -836,7 +921,7 @@ before(async () => {
   const set = await b6p(["auth", "set", "--no-setup-git"], `${TOKEN}\n`);
   assert.equal(set.code, 0, set.stderr);
   assert.match(set.stderr, /To let plain git pull and git push use this token, run `b6p auth setup-git`\./);
-  assert.doesNotMatch(set.stderr, /Set git to use this token/);
+  assert.doesNotMatch(set.stderr, /git now uses this token/);
 });
 
 after(() => {
@@ -896,25 +981,28 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
   assert.equal(before.code, 0);
   assert.match(
     before.stderr,
-    /git: not set up for gateway\.bluestep\.net, \*\.bluestep\.net \(git also asks `store`\)/
+    /! gateway\.bluestep\.net: not set up \(git also asks `store`\)\n {2}! \*\.bluestep\.net: not set up \(git also asks `store`\)/
   );
 
   const setup = await b6p(["auth", "setup-git"]);
   assert.equal(setup.code, 0, setup.stderr);
   assert.match(
     setup.stderr,
-    new RegExp(`Set git to use b6p's token for gateway\\.bluestep\\.net, in .*\\.gitconfig\\.`)
+    /git now uses b6p's token for:\n {2}✓ gateway\.bluestep\.net\n {2}Written to .*\.gitconfig\n/
   );
   // The global `store` answers BlueStep sites unasked, so the *.bluestep.net pair is held back, not written;
   // --yes never replaces it.
-  assert.match(setup.stderr, /git currently asks these for \*\.bluestep\.net: `store`\./);
-  assert.match(setup.stderr, /Those sites keep their helpers\.\nTo replace them later, run `b6p auth setup-git` and answer yes\./);
+  assert.match(setup.stderr, /\n\nLeft alone\n/, "a blank line between blocks in plain text too");
+  assert.match(setup.stderr, /! \*\.bluestep\.net: git asks `store`\n/);
+  assert.ok(setup.stderr.includes(KEPT), setup.stderr);
+  assert.equal(setup.stderr.match(/Plain git pull and git push now work/g)?.length, 1);
+  assert.doesNotMatch(setup.stderr, /\x1b|====|YOUR TURN/, "piped: no color, no rule, no question");
   assert.doesNotMatch(fs.readFileSync(gitconfig, "utf8"), /\*\.bluestep\.net/);
   assert.equal(setup.stdout, "");
   assert.match(fs.readFileSync(gitconfig, "utf8"), /\[credential "https:\/\/gateway\.bluestep\.net"\]\n\thelper =\n/);
 
   const again = await b6p(["auth", "setup-git"]);
-  assert.match(again.stderr, /git already uses b6p's token for gateway\.bluestep\.net; nothing changed\./);
+  assert.match(again.stderr, /Nothing changed\. git already uses b6p's token for:\n {2}✓ gateway\.bluestep\.net\n/);
 
   const json = await b6p(["--json", "auth", "status"]);
   assert.equal(json.code, 0);
@@ -932,7 +1020,7 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
 
   const removal = await b6p(["auth", "setup-git", "--remove"]);
   assert.equal(removal.code, 0, removal.stderr);
-  assert.match(removal.stderr, /Removed b6p's git credential entries for https:\/\/gateway\.bluestep\.net\./);
+  assert.match(removal.stderr, /Removed b6p's git credential entries for:\n {2}✓ https:\/\/gateway\.bluestep\.net\n/);
   assert.equal(fs.readFileSync(gitconfig, "utf8"), "[credential]\n\thelper = store\n");
   assert.match((await b6p(["auth", "setup-git", "--remove"])).stderr, /b6p had no git credential entries to remove/);
 });
@@ -945,8 +1033,14 @@ test("e2e: setup-git in a clone whose own config asks another helper warns, nami
   try {
     const setup = await b6p(["auth", "setup-git"], "", { cwd: repo });
     assert.equal(setup.code, 0, setup.stderr);
-    assert.match(setup.stderr, /WARNING: gateway\.bluestep\.net is not fully set up: git also asks `cache`/);
+    assert.match(setup.stderr, /! gateway\.bluestep\.net is not fully set up: git also asks `cache`/);
     assert.match(setup.stderr, /in .*repo\/\.git\/config/);
+    // Under --json the blocks are not shown; the warning still reaches stderr, on one line.
+    const json = await b6p(["--json", "auth", "setup-git"], "", { cwd: repo });
+    assert.match(
+      json.stderr,
+      /^WARNING: gateway\.bluestep\.net is not fully set up: git also asks `cache`.* Because of .*repo\/\.git\/config\. b6p never moves .*\n/
+    );
   } finally {
     await b6p(["auth", "setup-git", "--remove"]);
   }
@@ -967,7 +1061,7 @@ test("e2e: with a git older than the floor, setup-git fails saying so and status
 
   const s = await b6p(["auth", "status"], "", { path: p });
   assert.equal(s.code, 0, "a negative answer is a report, not a failure");
-  assert.match(s.stderr, /git: cannot check \(git 2\.20\.0 is older than 2\.27\.0/);
+  assert.match(s.stderr, /! Cannot check git: git 2\.20\.0 is older than 2\.27\.0/);
 });
 
 test("e2e: piped auth set leaves git alone with the hint; --setup-git sets it up and says so", posixOnly, async () => {
@@ -988,7 +1082,7 @@ test("e2e: piped auth set leaves git alone with the hint; --setup-git sets it up
     assert.equal(r.status, 0, r.stderr);
     assert.match(
       r.stderr,
-      /Set git to use this token for gateway\.bluestep\.net, \*\.bluestep\.net, in .+\. Undo it with `b6p auth setup-git --remove`; skip it next time with --no-setup-git\./
+      /git now uses this token for:\n {2}✓ gateway\.bluestep\.net\n {2}✓ \*\.bluestep\.net\n {2}Written to .+\n {2}To undo it, run `b6p auth setup-git --remove`\.\n {2}To skip it next time, pass --no-setup-git\./
     );
     assert.doesNotMatch(r.stderr, /\[Yes\]/);
     assert.match(fs.readFileSync(path.join(fresh, ".gitconfig"), "utf8"), /b6p auth git-credential/);
@@ -1042,10 +1136,10 @@ test("e2e: auth set --setup-git with a global helper holds *.bluestep.net back, 
     const env = isolatedEnv(fresh, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}` });
     const r = spawnSync(process.execPath, [CLI, "auth", "set", "--setup-git"], { input: `${TOKEN}\n`, encoding: "utf8", env });
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stderr, /Set git to use this token for gateway\.bluestep\.net, in /);
-    assert.match(r.stderr, /git currently asks these for \*\.bluestep\.net: `store`\./);
-    assert.match(r.stderr, /Those sites keep their helpers\.\nTo replace them later, run `b6p auth setup-git` and answer yes\./);
-    assert.match(r.stderr, /For gateway\.bluestep\.net, git no longer asks your other credential helpers \(`store`\)/);
+    assert.match(r.stderr, /git now uses this token for:\n {2}✓ gateway\.bluestep\.net\n {2}Written to /);
+    assert.match(r.stderr, /! \*\.bluestep\.net: git asks `store`\n/);
+    assert.ok(r.stderr.includes(KEPT), r.stderr);
+    assert.match(r.stderr, /git no longer asks your other helpers \(`store`\) for these hosts\./);
     assert.doesNotMatch(fs.readFileSync(gitconfig, "utf8"), /\*\.bluestep\.net/);
 
     // Still held back, so the next run sets up again and reports it again, in --json too.

@@ -73,10 +73,16 @@ Press Enter to open gateway.bluestep.net in your browser...
 ✓ Signed in to gateway.bluestep.net as you@example.com
 ✓ Token "b6p on your-laptop 2026-12-05 14:03" stored.
   It expires 2027-03-05 and renews itself while you use b6p.
-Set git to use this token for gateway.bluestep.net, in /home/you/.gitconfig. Undo it with `b6p auth setup-git --remove`; skip it next time with --no-setup-git.
+
+Git setup
+  git now uses this token for:
+  ✓ gateway.bluestep.net
+  Written to /home/you/.gitconfig
+  To undo it, run `b6p auth setup-git --remove`.
+  To skip it next time, pass --no-setup-git.
 ```
 
-The last line is b6p setting git up so plain `git pull` and `git push` use the token
+The last block is b6p setting git up so plain `git pull` and `git push` use the token
 ([details](#plain-git-pull-and-git-push)). It asks nothing, writes only for BlueStep's hosts, and says nothing when
 git is set up already. When your other credential helpers (Git Credential Manager, a keychain, `store`) stop being
 asked for those hosts, or b6p has to leave a reset behind, it says that too. This happens only when you are at a
@@ -211,14 +217,15 @@ no other helper (`store`, `cache`, a keychain) answers for that host or keeps a 
 `helper = !b6p auth git-credential`. Your own entries are never moved or removed: if one still applies to a
 host after b6p's (in a repository's own config, say), setup says which and what to change. Running it again
 changes nothing; after a first script pull from another tenant, run it again to add that tenant. `b6p auth
-status` says whether git is set up, and a `kb pull` or `script pull` prints a one-line hint when it is not.
+status` says whether git is set up, host by host, and a `kb pull` or `script pull` prints a one-line hint when it is not.
 
 If another helper already answers BlueStep sites for you (a global `store` or a keychain, say), setup does not cut
 it off. It sets git up for the gateway and the tenants you have pulled from, holds back the `*.bluestep.net` row (the
 sites under it), and lists what git asks for those sites now, including any conditional include
 (`includeif.<condition>.path`) whose file may add a helper. In a terminal it then asks whether b6p should answer for
 them instead: yes means git asks b6p, not the listed helpers, for those sites, and a BlueStep site b6p does not answer
-for gets no credential from them any more. No, `--yes` and `--json` never replace anything; run `b6p auth setup-git`
+for gets no credential from them any more. The answer is the whole word `yes` or `no`, and Enter means no. No, `--yes`
+and `--json` never replace anything; run `b6p auth setup-git`
 again and answer yes to replace them later. `b6p auth login` and `b6p auth set` never replace them either (they ask
 nothing): they report the held-back sites the same way and point here.
 

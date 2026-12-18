@@ -10,12 +10,12 @@ import {
   parseRefreshDays,
 } from "../tokenExpiry";
 import { runGitCredentialHelper } from "../gitCredentialHelper";
-import { SETUP_FLAG, SKIP_FLAG, gitStatusLine } from "../gitSetup";
+import { SETUP_FLAG, SKIP_FLAG, gitStatusBlock } from "../gitSetup";
 import { answerWithCore, runRemoveGit, runSetupGit } from "../gitSetupRun";
 import { mcpHeadersWithCore, runMcpHeadersHelper } from "../mcpHeadersHelper";
-import { describeAuthCheck, runAuthCheck } from "../authCheck";
+import { describeAuthCheck, liveToken, runAuthCheck } from "../authCheck";
 import { runLogin, runLogout, runRefresh, runSetToken } from "../loginRun";
-import { statusLines } from "../signIn";
+import { statusBlock } from "../signIn";
 
 const NO_SETUP_GIT_HELP = "Do not set git up to use the token, even at a terminal";
 const SETUP_GIT_HELP =
@@ -133,20 +133,16 @@ export function registerAuthCommands(program: Command): void {
               : { authenticated, ...signInJson, git: gitJson, check }
           );
           ctx.spinner.stop();
-          for (const line of statusLines(signIn)) {
-            prompt.info(line);
-          }
-          prompt.info(gitStatusLine(git));
+          prompt.block(statusBlock(signIn, check === undefined ? undefined : liveToken(check)));
           if (check !== undefined) {
             // --check is a check: a token the gateway will not take for BlueStep's tools is a failure, exit 1.
             const said = describeAuthCheck(check);
-            for (const line of said.info) {
-              prompt.info(line);
-            }
+            prompt.block(said.block);
             if (said.failure !== null) {
               ctx.fail(said.failure);
             }
           }
+          prompt.block(gitStatusBlock(git));
         },
         opts.check ? "Checking the token with the gateway…" : undefined
       );
