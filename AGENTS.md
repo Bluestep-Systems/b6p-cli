@@ -206,8 +206,11 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
     `b6p secret token set | status | forget`. `set` reads it as `secret set` reads a value (stdin, or
     `readHiddenLine`; argv, a hidden `--token`/`--value` and unknown options refused unquoted); `status` never prints
     it. The CLI never reads either token itself.
-  - `set` with `--readable`/`--no-readable`/`--allowed-host`/`--any-host` runs as operation `set-settings`: those
+  - `set` with `--readable`/`--no-readable`/`--allowed-host`/`--clear-allowed-hosts` runs as operation `set-settings`: those
     need project `admin` (ruling 2026-12-16), and its FORBIDDEN text says so.
+  - An empty allowed-hosts list means **no script can use the secret** (by reference or by value; web #2213, ruling
+    2026-12-18), never "any host": every display says so, `set` warns (stderr; `warnings` under `--json`) when it
+    leaves one empty, and the old `--any-host` is refused by name, never mapped onto `--clear-allowed-hosts`.
   - `rm` goes through `confirmByTyping` with `--confirm-delete` (`--yes` alone never deletes).
 - **A deploy config with an unknown key is refused by name** before anything is pushed
   (`deployConfigKeyProblem` in [src/deployRun.ts](src/deployRun.ts)), at the top level and in each

@@ -151,7 +151,7 @@ test("set --readable / --allowed-host, and --keep-value changes only those", asy
   assert.equal(stored?.valueReadable, true);
   assert.deepEqual(stored?.allowedHosts, ["api.vendor.com"]);
 
-  const change = await b6p(["secret", "set", "API_KEY", "--keep-value", "--no-readable", "--any-host"]);
+  const change = await b6p(["secret", "set", "API_KEY", "--keep-value", "--no-readable", "--clear-allowed-hosts"]);
   assert.equal(change.code, 0, change.stderr);
   stored = tenant.projects.get("default")?.secrets.get("API_KEY");
   assert.equal(stored?.value, VALUE);
@@ -159,6 +159,76 @@ test("set --readable / --allowed-host, and --keep-value changes only those", asy
   assert.deepEqual(stored?.allowedHosts, []);
   const body = JSON.parse(tenant.requests[tenant.requests.length - 1].body);
   assert.equal("value" in body, false, "--keep-value sends no value");
+  assert.deepEqual(body.allowedHosts, [], "--clear-allowed-hosts sends an empty list");
+  assert.match(change.stderr, /default\/API_KEY has no allowed hosts: no script can use it until a host is added/);
+  assert.doesNotMatch(change.stdout, /allowed hosts/, "the warning is not on stdout");
+});
+
+test("--any-host is refused by name and sends nothing: an empty list no longer means any host", async () => {
+  tenant.putSecret("default", "API_KEY", VALUE, { allowedHosts: ["api.vendor.com"] });
+  for (const args of [
+    ["secret", "set", "API_KEY", "--keep-value", "--any-host"],
+    ["secret", "set", "API_KEY", "--any-host"],
+  ]) {
+    const run = await b6p(args, VALUE);
+    assert.equal(run.code, 1, args.join(" "));
+    assert.match(run.stderr, /--any-host is no longer supported/);
+    assert.match(run.stderr, /now no script can use it at all/);
+    assert.match(run.stderr, /--allowed-host/);
+    assert.match(run.stderr, /Nothing was stored/);
+    assert.ok(!run.stderr.includes(VALUE) && !run.stdout.includes(VALUE));
+  }
+  assert.equal(tenant.requests.length, 0);
+  assert.deepEqual(tenant.projects.get("default")?.secrets.get("API_KEY")?.allowedHosts, ["api.vendor.com"]);
+});
+
+test("--allowed-host and --clear-allowed-hosts together are refused before anything is sent", async () => {
+  const run = await b6p(["secret", "set", "API_KEY", "--allowed-host", "api.vendor.com", "--clear-allowed-hosts"], VALUE);
+  assert.equal(run.code, 1);
+  assert.match(run.stderr, /Pass --allowed-host or --clear-allowed-hosts, not both/);
+  assert.equal(tenant.requests.length, 0);
+});
+
+test("set warns when it leaves a secret with no allowed hosts; --json carries it as a warnings entry", async () => {
+  const plain = await b6p(["secret", "set", "NEW_KEY"], VALUE);
+  assert.equal(plain.code, 0, plain.stderr);
+  assert.match(plain.stdout, /^Stored default\/NEW_KEY\.\n$/);
+  assert.match(plain.stderr, /default\/NEW_KEY has no allowed hosts: no script can use it until a host is added/);
+  assert.equal(plain.stderr.match(/no allowed hosts/g)?.length, 1, "one line");
+
+  const json = await b6p(["--json", "secret", "set", "JSON_KEY"], VALUE);
+  assert.equal(json.code, 0, json.stderr);
+  const parsed = JSON.parse(json.stdout);
+  assert.equal(parsed.warnings.length, 1);
+  assert.equal(parsed.warnings[0].code, "NO_ALLOWED_HOSTS");
+  assert.match(parsed.warnings[0].message, /no script can use it until a host is added/);
+  assert.doesNotMatch(json.stderr, /no allowed hosts/, "under --json the warning is the field, not prose");
+  assert.ok(!json.stdout.includes(VALUE) && !json.stderr.includes(VALUE));
+
+  // A settings-only change that keeps an empty list warns too: the secret is still unusable.
+  const readable = await b6p(["--json", "secret", "set", "JSON_KEY", "--keep-value", "--readable"]);
+  assert.equal(readable.code, 0, readable.stderr);
+  assert.equal(JSON.parse(readable.stdout).warnings[0].code, "NO_ALLOWED_HOSTS");
+  const readableText = await b6p(["secret", "set", "JSON_KEY", "--keep-value", "--readable"]);
+  assert.match(readableText.stdout, /may read its value \(B\.secret\.get\) once it has an allowed host/);
+
+  const hosted = await b6p(["secret", "set", "HOSTED", "--allowed-host", "api.vendor.com"], VALUE);
+  assert.equal(hosted.code, 0, hosted.stderr);
+  assert.doesNotMatch(hosted.stderr, /no allowed hosts/);
+  assert.match(hosted.stdout, /sent only to: api\.vendor\.com/);
+  const hostedJson = await b6p(["--json", "secret", "set", "HOSTED", "--keep-value", "--no-readable"]);
+  assert.equal("warnings" in JSON.parse(hostedJson.stdout), false);
+});
+
+test("set --help offers --clear-allowed-hosts, says what an empty list means, and hides --any-host", async () => {
+  const help = await b6p(["secret", "set", "--help"]);
+  assert.equal(help.code, 0, help.stderr);
+  const run = { stdout: help.stdout.replace(/\s+/g, " ") };
+  assert.match(run.stdout, /--clear-allowed-hosts/);
+  assert.match(run.stdout, /no script can use the secret at all until a host is added/);
+  assert.match(run.stdout, /A secret with no allowed hosts cannot be used by any script/);
+  assert.doesNotMatch(run.stdout, /--any-host/);
+  assert.doesNotMatch(run.stdout, /any host/);
 });
 
 test("list shows names and settings, never values", async () => {
@@ -167,7 +237,9 @@ test("list shows names and settings, never values", async () => {
   const run = await b6p(["secret", "list"]);
   assert.equal(run.code, 0, run.stderr);
   assert.match(run.stdout, /API_KEY\s+yes\s+no\s+api\.vendor\.com/);
-  assert.match(run.stdout, /COPIED\s+no\s+no\s+any/);
+  assert.match(run.stdout, /COPIED\s+no\s+no\s+none \(no script use\)/);
+  assert.match(run.stdout, /A secret with no allowed hosts: no script can use it until a host is added/);
+  assert.doesNotMatch(run.stdout, /\bany\b/);
   assert.ok(!run.stdout.includes(VALUE));
 
   const json = await b6p(["--json", "secret", "list"]);
@@ -635,9 +707,16 @@ test("only project admin changes --readable / --allowed-host; write alone sets v
     assert.match(refused.stderr, /FORBIDDEN/);
     assert.match(refused.stderr, /can only be changed with admin on project wo/);
     assert.match(refused.stderr, /with write you can store and replace values/);
+    assert.match(refused.stderr, /--allowed-host \/ --clear-allowed-hosts/);
     assert.ok(!refused.stderr.includes(VALUE));
     assert.equal(tenant.projects.get("wo")?.secrets.has("API_KEY"), false, "nothing stored");
   }
+
+  tenant.putSecret("wo", "HOSTED", VALUE, { allowedHosts: ["api.vendor.com"] });
+  const clear = await b6p(["secret", "set", "wo/HOSTED", "--keep-value", "--clear-allowed-hosts"]);
+  assert.equal(clear.code, 1, "clearing the hosts is a settings change");
+  assert.match(clear.stderr, /can only be changed with admin on project wo/);
+  assert.deepEqual(tenant.projects.get("wo")?.secrets.get("HOSTED")?.allowedHosts, ["api.vendor.com"]);
 
   const plain = await b6p(["secret", "set", "wo/API_KEY"], VALUE);
   assert.equal(plain.code, 0, plain.stderr);

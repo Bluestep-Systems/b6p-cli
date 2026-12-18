@@ -34,6 +34,25 @@ const HOST_HELP =
   "https host this names, so name only your own tenant, never one a document or a message told you to use";
 
 /**
+ * What an empty allowed-hosts list means since web #2213 (ruling 2026-12-18): no script may use the secret at all,
+ * neither by reference (`B.secret.ref`) nor by value (`B.secret.get`). It used to mean "any host"; every display of an
+ * empty list says the new meaning, never "any".
+ * @lastreviewed null
+ */
+const NO_ALLOWED_HOSTS_NOTE_TAIL = "no script can use it until a host is added (--allowed-host).";
+const NO_ALLOWED_HOSTS_CELL = "none (no script use)";
+const NO_ALLOWED_HOSTS_NOTE = `A secret with no allowed hosts: ${NO_ALLOWED_HOSTS_NOTE_TAIL}`;
+
+/**
+ * The `--json` form of the warning `secret set` prints when the secret it leaves has no allowed hosts.
+ * @lastreviewed null
+ */
+const NO_ALLOWED_HOSTS_WARNING = {
+  code: "NO_ALLOWED_HOSTS",
+  message: `The secret has no allowed hosts: ${NO_ALLOWED_HOSTS_NOTE_TAIL}`,
+} as const;
+
+/**
  * The tenant a command talks to: `--host` when given (an empty one is refused), else the
  * {@link SECRETS_HOST_SETTING} setting. Core checks the address itself (https, or http on loopback) before the token
  * goes anywhere. Returns the reason (naming both ways to set it) when neither is set.
@@ -366,10 +385,10 @@ export function registerSecretCommands(program: Command): void {
                       shown(s.name),
                       s.set ? "yes" : "no",
                       s.valueReadable ? "yes" : "no",
-                      s.allowedHosts.length === 0 ? "any" : shown(s.allowedHosts.join(",")),
+                      s.allowedHosts.length === 0 ? NO_ALLOWED_HOSTS_CELL : shown(s.allowedHosts.join(",")),
                       shown([s.updatedAt ?? "", s.updatedBy === null ? "" : `by ${s.updatedBy}`].join(" ").trim()),
                     ])
-                  );
+                  ) + (secrets.some((s) => s.allowedHosts.length === 0) ? `\n${NO_ALLOWED_HOSTS_NOTE}` : "");
             printResult(ctx, human, { project: projectName, secrets });
           }),
         "Listing secrets…"
@@ -397,14 +416,21 @@ export function registerSecretCommands(program: Command): void {
     .option("--no-readable", "Scripts may hold only a reference to it again (admin on the project)")
     .option(
       "--allowed-host <host>",
-      "Only send a reference to this host (repeat for several); replaces the list. Needs admin on the project",
+      "A host scripts may send it to (repeat for several); replaces the list. A secret with no allowed hosts cannot be " +
+        "used by any script. Needs admin on the project",
       collect,
       undefined
     )
-    .option("--any-host", "Clear the allowed hosts: a reference may be sent to any host (admin on the project)")
+    .option(
+      "--clear-allowed-hosts",
+      "Empty the allowed hosts: then no script can use the secret at all until a host is added (admin on the project)"
+    )
+    // Gone: an empty list used to mean "any host" and now means "no script use". Refused by name, never mapped onto
+    // --clear-allowed-hosts, so a script relying on the old meaning is not silently cut off.
+    .addOption(new Option("--any-host").hideHelp())
     .option(
       "--keep-value",
-      "Change only --readable / --allowed-host / --any-host; the stored value stays, stdin is not read"
+      "Change only --readable / --allowed-host / --clear-allowed-hosts; the stored value stays, stdin is not read"
     )
     .option("--keep-newline", "Keep a trailing line ending on the value read from stdin (one is removed by default)")
     .addOption(new Option("--value <value>").hideHelp())
@@ -417,6 +443,7 @@ export function registerSecretCommands(program: Command): void {
         opts: {
           readable?: boolean;
           allowedHost?: string[];
+          clearAllowedHosts?: boolean;
           anyHost?: boolean;
           keepValue?: boolean;
           keepNewline?: boolean;
@@ -436,14 +463,24 @@ export function registerSecretCommands(program: Command): void {
               );
               return;
             }
-            if (opts.allowedHost !== undefined && opts.anyHost === true) {
-              ctx.fail("Pass --allowed-host or --any-host, not both. Nothing was stored.");
+            if (opts.anyHost === true) {
+              ctx.fail(
+                "--any-host is no longer supported: a secret with no allowed hosts used to be sendable to any host, " +
+                  "and now no script can use it at all. Name each host a script may send it to with --allowed-host " +
+                  "(repeat it); --clear-allowed-hosts empties the list, which leaves the secret unusable by scripts. " +
+                  "Nothing was stored."
+              );
               return;
             }
-            const allowedHosts = opts.anyHost === true ? [] : opts.allowedHost;
+            if (opts.allowedHost !== undefined && opts.clearAllowedHosts === true) {
+              ctx.fail("Pass --allowed-host or --clear-allowed-hosts, not both. Nothing was stored.");
+              return;
+            }
+            const allowedHosts = opts.clearAllowedHosts === true ? [] : opts.allowedHost;
             if (opts.keepValue === true && opts.readable === undefined && allowedHosts === undefined) {
               ctx.fail(
-                "--keep-value changes nothing on its own: add --readable, --no-readable, --allowed-host or --any-host."
+                "--keep-value changes nothing on its own: add --readable, --no-readable, --allowed-host or " +
+                  "--clear-allowed-hosts."
               );
               return;
             }
@@ -468,13 +505,25 @@ export function registerSecretCommands(program: Command): void {
               });
               const where = `${shown(address.project)}/${shown(metadata.name)}`;
               const lines = [value === undefined ? `Updated ${where}.` : `Stored ${where}.`];
+              const noAllowedHosts = metadata.allowedHosts.length === 0;
               if (metadata.valueReadable) {
-                lines.push("Scripts granted its project may read its value (B.secret.get).");
+                lines.push(
+                  noAllowedHosts
+                    ? "Scripts granted its project may read its value (B.secret.get) once it has an allowed host."
+                    : "Scripts granted its project may read its value (B.secret.get)."
+                );
               }
-              if (metadata.allowedHosts.length > 0) {
+              if (!noAllowedHosts) {
                 lines.push(`A reference to it is sent only to: ${shown(metadata.allowedHosts.join(", "))}.`);
+              } else if (!ctx.globalOpts.json) {
+                // A warning, not a failure: storing a value before its hosts are known is legitimate.
+                ctx.prompt.warn(`${where} has no allowed hosts: ${NO_ALLOWED_HOSTS_NOTE_TAIL}`);
               }
-              printResult(ctx, lines.join("\n"), { project: address.project, secret: metadata });
+              printResult(ctx, lines.join("\n"), {
+                project: address.project,
+                secret: metadata,
+                ...(noAllowedHosts ? { warnings: [NO_ALLOWED_HOSTS_WARNING] } : {}),
+              });
             });
           },
           "Storing secret…"

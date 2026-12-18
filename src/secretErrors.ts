@@ -116,7 +116,7 @@ export function describeSecretsError(err: unknown, operation: SecretOperation): 
       return `${what}\nOnly organization administrators and super users create secrets projects. Ask one to create it; the creator gets admin on it and can grant you access.`;
     }
     if (operation === "set-settings") {
-      return `${what}\nWhether scripts may read the value (--readable / --no-readable) and where a reference may be sent (--allowed-host / --any-host) can only be changed with admin on ${project === null ? "the project" : `project ${project}`}: with write you can store and replace values, nothing else. Leave those options out, or ask someone with admin on it to change them.`;
+      return `${what}\nWhether scripts may read the value (--readable / --no-readable) and where a reference may be sent (--allowed-host / --clear-allowed-hosts) can only be changed with admin on ${project === null ? "the project" : `project ${project}`}: with write you can store and replace values, nothing else. Leave those options out, or ask someone with admin on it to change them.`;
     }
     const level = FORBIDDEN_NEEDS[operation];
     const on = project === null ? "the project" : `project ${project}`;
