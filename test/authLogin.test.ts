@@ -132,9 +132,9 @@ test("login: code and address on stderr, approved in the browser, signed in and 
   assert.match(String(s.alias), /^b6p on /);
   const human = await b6p(["auth", "status"]);
   assert.match(human.stderr, /✓ Signed in as ada@example\.test \(browser sign-in\)/);
-  assert.match(human.stderr, /- Token: b6p_g_\*{12} "b6p on /);
-  assert.match(human.stderr, /- Scopes: mcp, kb:read, kb:push, registry:read, tokens:self/);
-  assert.match(human.stderr, /- Expires \d{4}-\d{2}-\d{2}; renews itself while you use b6p/);
+  assert.match(human.stderr, /Token: {3}b6p_g_\*{12} "b6p on /);
+  assert.match(human.stderr, /Scopes: {2}mcp, kb:read, kb:push, registry:read, tokens:self/);
+  assert.match(human.stderr, /Expires: \d{4}-\d{2}-\d{2}; renews itself while you use b6p/);
   assert.match(await storedToken(), /^b6p_g_[0-9a-f]{48}$/);
 });
 
@@ -460,7 +460,7 @@ test("auth set: the hint names every token prefix; b6p_g_ and b6p_t_ are taken, 
 test("status when signed out points at `b6p auth login`", async () => {
   const r = await b6p(["auth", "status"]);
   assert.equal(r.code, 0);
-  assert.match(r.stderr, /X Not signed in\. Run `b6p auth login`/);
+  assert.match(r.stderr, /X Not signed in\.\n {4}Run `b6p auth login`/);
   const s = await status();
   assert.equal(s.method, null);
   assert.equal(s.signIn.signedIn, false);

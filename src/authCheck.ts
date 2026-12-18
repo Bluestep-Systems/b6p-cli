@@ -1,6 +1,7 @@
 import { Err, type GatewayMcpCheck, type GatewayMcpProblem } from "@bluestep-systems/b6p-core";
 import { describeGatewayError } from "./gatewayErrors";
-import { detectShellDialect, shellQuote, type ShellDialect } from "./pushOutcome";
+import type { LiveToken } from "./signIn";
+import type { Block, BlockLine } from "./terminalStyle";
 
 /**
  * Why `b6p auth status --check` failed: core's {@link GatewayMcpProblem}, or `unreachable` when the gateway's answer
@@ -97,36 +98,48 @@ export async function runAuthCheck(gateway: AuthCheckGateway): Promise<AuthCheck
   return { ok: true, reason: null, missingScope: null, scopes, token, status: r.status, error: null };
 }
 
-function yesNo(value: boolean | null): string {
-  return value === null ? "unknown" : value ? "yes" : "no";
+/**
+ * Whether the gateway was asked about a token and gave a verdict on it.
+ * @lastreviewed null
+ */
+function answered(check: AuthCheck): boolean {
+  return check.reason !== "unreachable" && check.reason !== "token-missing" && check.reason !== "token-malformed";
 }
 
 /**
- * The lines `b6p auth status --check` says about the check: what was found (`info`), and, when it failed, the
- * failure with its way out (`failure`, reported through `ctx.fail` so the command exits 1). The alias in the
- * printed rotate command is quoted for `dialect`: an alias may hold any punctuation (`;`, `'`, spaces).
+ * The token's row for `b6p auth status`'s sign-in block: `null` when the token may not read its own row
+ * (`tokens:self`), `undefined` when nothing says why there is no row. Only an accepted check (`mcp` held) can tell:
+ * core gives no row with a refusal, whatever the token holds.
  * @lastreviewed null
  */
-export function describeAuthCheck(
-  check: AuthCheck,
-  dialect: ShellDialect = detectShellDialect()
-): { info: string[]; failure: string | null } {
-  const info: string[] = [];
-  if (check.reason !== "unreachable" && check.reason !== "token-missing" && check.reason !== "token-malformed") {
-    info.push(`Gateway: mcp scope ${yesNo(check.scopes.mcp)}, kb:read scope ${yesNo(check.scopes["kb:read"])}.`);
-    if (check.token === null) {
-      info.push("Expiry unknown: reading it needs the tokens:self scope.");
-    } else {
-      const when = check.token.expiresAt === null ? "never expires" : `expires ${check.token.expiresAt}`;
-      const refresh = check.token.refreshable
-        ? `; refreshable, so \`b6p auth token rotate --tokenid ${shellQuote(check.token.alias, dialect)} --days 90\` gives it a new expiry`
-        : "; not refreshable";
-      info.push(`Token "${check.token.alias}" ${when}${refresh}.`);
-    }
+export function liveToken(check: AuthCheck): LiveToken | undefined {
+  return check.token ?? (check.scopes.mcp === true ? null : undefined);
+}
+
+function scopeLine(scope: string, held: boolean | null): BlockLine {
+  if (held === null) {
+    return { tone: "plain", text: `- ${scope} scope: unknown` };
   }
+  return held ? { tone: "ok", text: `${scope} scope` } : { tone: "error", text: `${scope} scope: missing` };
+}
+
+/**
+ * What `b6p auth status --check` says about the check: what was found (`block`, `null` when nothing was), and, when it failed, the failure with
+ * its way out (`failure`, reported through `ctx.fail` so the command exits 1). The token's name and expiry are in the
+ * sign-in block ({@link liveToken}).
+ * @lastreviewed null
+ */
+export function describeAuthCheck(check: AuthCheck): { block: Block | null; failure: string | null } {
+  const lines: BlockLine[] = [];
   if (check.ok) {
-    info.push("The gateway accepts the stored token for its MCP and for knowledge-base reads.");
-    return { info, failure: null };
+    lines.push({ tone: "ok", text: "The gateway accepts the token for its MCP and for knowledge-base reads." });
+  }
+  if (answered(check)) {
+    lines.push(scopeLine("mcp", check.scopes.mcp), scopeLine("kb:read", check.scopes["kb:read"]));
+  }
+  const block: Block | null = lines.length === 0 ? null : { heading: "Gateway check", lines };
+  if (check.ok) {
+    return { block, failure: null };
   }
   const failure = ((): string => {
     switch (check.reason) {
@@ -146,5 +159,5 @@ export function describeAuthCheck(
         return "The check failed.";
     }
   })();
-  return { info, failure };
+  return { block, failure };
 }

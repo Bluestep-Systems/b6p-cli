@@ -2,6 +2,7 @@ import * as readline from "readline/promises";
 import type { Readable, Writable } from "node:stream";
 import type { ConfirmOptions, Prompt } from "@bluestep-systems/b6p-core";
 import type { FailureTracker } from "../exit";
+import { colorEnabled, paintLine, paintMarked, renderBlock, type Block } from "../terminalStyle";
 
 /**
  * Thrown when the core asks for input that stdin cannot supply - piped input
@@ -62,10 +63,23 @@ type InputStream = Readable & {
   setRawMode?: (mode: boolean) => unknown;
 };
 
+/**
+ * Core's options for a question, plus how the CLI's own questions show their answers.
+ * @lastreviewed null
+ */
+export interface CliConfirmOptions extends ConfirmOptions {
+  /**
+   * The answers as shown right after the question, on its line (`[yes/No]`), instead of on a line of their own. Only
+   * the wording: the answers taken and the default are the same.
+   */
+  inlineChoices?: string;
+}
+
 export class CliPrompt implements Prompt {
   private rl: readline.Interface | null = null;
   private readonly autoYes: boolean;
   private readonly jsonMode: boolean;
+  private readonly color: boolean;
   private pauser: ActivityPauser | null = null;
   private failures: FailureTracker | null = null;
   private readonly input: InputStream;
@@ -90,11 +104,18 @@ export class CliPrompt implements Prompt {
    */
   private readonly discarded = new WeakSet<readline.Interface>();
 
-  constructor(opts: { autoYes?: boolean; json?: boolean; input?: InputStream; output?: Writable } = {}) {
+  constructor(
+    opts: { autoYes?: boolean; json?: boolean; input?: InputStream; output?: Writable; color?: boolean } = {}
+  ) {
     this.autoYes = opts.autoYes ?? false;
     this.jsonMode = opts.json ?? false;
     this.input = opts.input ?? process.stdin;
     this.output = opts.output ?? process.stderr; // keep stdout clean for --json
+    this.color =
+      opts.color ??
+      (opts.output === undefined &&
+        !this.jsonMode &&
+        colorEnabled(process.env, process.stdout.isTTY === true, process.stderr.isTTY === true));
   }
 
   /**
@@ -375,11 +396,11 @@ export class CliPrompt implements Prompt {
    * learn which files `--yes` declined to overwrite or delete (ClickUp 86bc2h3ef).
    * @param message The question
    * @param options The answers to offer, default first
-   * @param opts Whether the prompt overwrites or deletes something, and its safe answer
+   * @param opts Whether the prompt overwrites or deletes something, its safe answer, and how the answers are shown
    * @returns The option chosen, or `undefined` for an answer that matches none
    * @lastreviewed null
    */
-  async confirm(message: string, options: string[], opts: ConfirmOptions = {}): Promise<string | undefined> {
+  async confirm(message: string, options: string[], opts: CliConfirmOptions = {}): Promise<string | undefined> {
     const fallback =
       opts.destructive && opts.safeOption !== undefined && options.includes(opts.safeOption)
         ? opts.safeOption
@@ -391,7 +412,9 @@ export class CliPrompt implements Prompt {
       return fallback;
     }
     return this.aroundIO(async () => {
-      const answer = await this.ask(`${message}\n${optStr}: `);
+      const answer = await this.ask(
+        opts.inlineChoices === undefined ? `${message}\n${optStr}: ` : `${message} ${opts.inlineChoices}: `
+      );
       if (!answer) {
         return fallback;
       }
@@ -412,7 +435,26 @@ export class CliPrompt implements Prompt {
    */
   notice(message: string): void {
     this.pauser?.pause();
-    this.output.write(`${message}\n`);
+    this.output.write(`${paintMarked(message, this.color)}\n`);
+    this.pauser?.resume();
+  }
+
+  /**
+   * Print a report's block. Human output only: under `--json` just its alerts are written, each as a warning.
+   * @param block What to say
+   * @lastreviewed null
+   */
+  block(block: Block): void {
+    if (this.jsonMode) {
+      for (const line of block.lines) {
+        if (line.alert !== undefined) {
+          this.warn(line.alert);
+        }
+      }
+      return;
+    }
+    this.pauser?.pause();
+    this.output.write(renderBlock(block, this.color));
     this.pauser?.resume();
   }
 
@@ -428,9 +470,13 @@ export class CliPrompt implements Prompt {
     this.info(message);
   }
 
+  /**
+   * A warning: a yellow line on a color terminal, `WARNING: …` in plain text.
+   * @lastreviewed null
+   */
   warn(message: string): void {
     this.pauser?.pause();
-    this.output.write(`WARNING: ${message}\n`);
+    this.output.write(this.color ? `${paintLine("warn", `! ${message}`, true)}\n` : `WARNING: ${message}\n`);
     this.pauser?.resume();
   }
 
@@ -442,7 +488,7 @@ export class CliPrompt implements Prompt {
     // Record before writing: the count must not depend on output mode or on the write succeeding.
     this.failures?.record(message);
     this.pauser?.pause();
-    this.output.write(`ERROR: ${message}\n`);
+    this.output.write(`${paintLine("error", `ERROR: ${message}`, this.color)}\n`);
     this.pauser?.resume();
   }
 
