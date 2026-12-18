@@ -142,7 +142,8 @@ export function registerAuthCommands(program: Command): void {
   auth
     .command("setup-git")
     .description(
-      "Set git to use b6p's token for git pull and git push to the gateway and the tenants you pull scripts from"
+      "Set git to use b6p's token for git pull and git push to the gateway and the tenants you pull scripts from. " +
+        "Where another helper already answers BlueStep sites, it asks before replacing it (--yes never does)"
     )
     .option("--remove", "Take b6p's entries out of your git config again")
     .action(async (opts: { remove?: boolean }) => {

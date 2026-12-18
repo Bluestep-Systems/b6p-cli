@@ -50,7 +50,7 @@ function rollout(
   return {
     id: ID,
     repo: "pkg",
-    pusher: { classid: 100, seqnum: 7 },
+    pusher: { kind: "global-user", classid: 100, seqnum: 7 },
     pushedAt: "2026-12-14T10:00:00Z",
     commit: "a".repeat(40),
     tags: [],
@@ -124,6 +124,14 @@ test("describing a BEHIND rollout lists the organizations as the gateway names t
   assert.match(text, /U900002\s+s1\s+BEHIND\s+ATTEMPTS_EXHAUSTED\s+tried too often/);
   assert.match(text, /U900003\s+s1\s+BEHIND\s+VERSION_CONFLICT/);
   assert.doesNotMatch(text, /U900001/);
+});
+
+test("describing a rollout the gateway recovered after a restart names the gateway, not a user", () => {
+  const r = rollout("APPLIED", [consumer("U1", "APPLIED")], { pusher: { kind: "crash-recovery" } });
+  const text = describeRollout(r);
+  assert.match(text, /pushed:\s+2026-12-14T10:00:00Z by the gateway \(recovered after a restart\)/);
+  assert.doesNotMatch(text, /by user/);
+  assert.match(describeRollout(rollout("APPLIED", [])), /pushed:\s+2026-12-14T10:00:00Z by user 100\/7/);
 });
 
 test("describing a refused rollout says nothing changed and why", () => {

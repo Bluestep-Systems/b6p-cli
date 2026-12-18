@@ -1,4 +1,4 @@
-import type { GatewayRollout, GatewayRolloutConsumer } from "@bluestep-systems/b6p-core";
+import type { GatewayRollout, GatewayRolloutConsumer, GatewayRolloutPusher } from "@bluestep-systems/b6p-core";
 import { formatTable } from "./gatewayRun";
 
 /**
@@ -98,6 +98,14 @@ function who(actor: { classid: number; seqnum: number }): string {
 }
 
 /**
+ * Who pushed a rollout: a user, or the gateway itself for a rollout it recorded after a crash.
+ * @lastreviewed null
+ */
+function pushedBy(pusher: GatewayRolloutPusher): string {
+  return pusher.kind === "crash-recovery" ? "the gateway (recovered after a restart)" : who(pusher);
+}
+
+/**
  * The full description of one rollout: its identity, stage, why it ended, and the organizations that need attention
  * (every organization when there are few).
  * @lastreviewed null
@@ -106,7 +114,7 @@ export function describeRollout(rollout: GatewayRollout): string {
   const lines = [
     `Rollout ${rollout.id} of ${rollout.repo}`,
     `  stage:     ${rollout.stage}`,
-    `  pushed:    ${rollout.pushedAt} by ${who(rollout.pusher)}`,
+    `  pushed:    ${rollout.pushedAt} by ${pushedBy(rollout.pusher)}`,
     `  commit:    ${rollout.commit ?? "(not recorded)"}`,
   ];
   if (rollout.tags.length > 0) {

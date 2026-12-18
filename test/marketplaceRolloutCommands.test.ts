@@ -77,7 +77,7 @@ function rollout(
   return {
     id,
     repo: "pkg",
-    pusher: { classid: 100, seqnum: 7 },
+    pusher: { kind: "global-user", classid: 100, seqnum: 7 },
     pushedAt: "2026-12-14T10:00:00Z",
     commit: "a".repeat(40),
     tags: [],
@@ -152,6 +152,17 @@ test("push-status --json: the rollout and the others, typed", async () => {
   assert.equal(j.rollout.counts.BEHIND, 1);
   assert.equal(j.others.length, 1);
   assert.equal(j.others[0].id, OLDER);
+});
+
+test("push-status of a rollout the gateway recovered after a restart: prints it, and --json passes the shape through", async () => {
+  gateway.rollouts = [
+    rollout(NEWEST, "APPLIED", [consumer("U900001", "APPLIED")], { pusher: { kind: "crash-recovery" } }),
+  ];
+  const r = await b6p(["marketplace", "push-status", "pkg"]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /by the gateway \(recovered after a restart\)/);
+  const j = JSON.parse((await b6p(["--json", "marketplace", "push-status", "pkg"])).stdout);
+  assert.deepEqual(j.rollout.pusher, { kind: "crash-recovery" });
 });
 
 test("push-status with no rollout on record says so, and is not a failure", async () => {

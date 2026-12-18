@@ -199,6 +199,14 @@ host after b6p's (in a repository's own config, say), setup says which and what 
 changes nothing; after a first script pull from another tenant, run it again to add that tenant. `b6p auth
 status` says whether git is set up, and a `kb pull` or `script pull` prints a one-line hint when it is not.
 
+If another helper already answers BlueStep sites for you (a global `store` or a keychain, say), setup does not cut
+it off. It sets git up for the gateway and the tenants you have pulled from, holds back the `*.bluestep.net` row (the
+sites under it), and lists what git asks for those sites now, including any conditional include
+(`includeif.<condition>.path`) whose file may add a helper. In a terminal it then asks whether b6p should answer for
+them instead: yes means git asks b6p, not the listed helpers, for those sites, and a BlueStep site b6p does not answer
+for gets no credential from them any more. No, `--yes` and `--json` never replace anything; run `b6p auth setup-git`
+again and answer yes to replace them later.
+
 A plain `git push` to a script's draft lands the commit but does not build or publish it: that still takes
 `b6p script push`. git asks `b6p` by name, so `b6p` must be on the `PATH` git sees. Needs git 2.27 or later
 (2.42 or later for setup). `b6p auth git-credential` is the command git runs; it is not for typing.
@@ -410,7 +418,7 @@ not answer, or `null`) and `source` (for `not-found`: `gateway` or `clone`).
 | `b6p marketplace rename <name> <new-name>` | Rename; prints the new clone URL. Clones of the old URL keep working through a redirect; point one at the new URL with `git remote set-url origin <url>`. Super users only; refused while archived |
 | `b6p marketplace delete <name>` | Rename the repository to an archived tombstone `_deleted-<id>-<name>`; nothing is destroyed and the name can be created again. Asks you to type the name, or pass `--yes`. Super users only |
 | `b6p marketplace push-status <name> [id] [--wait] [--timeout <seconds>]` | What the gateway did with a push to a marketplace repository (a *rollout*): the newest one, or the one with that id, with each organization's status, code and reason (organizations that need attention first, then those still waiting); the older ones are listed briefly. `--wait` polls (a pause of one second growing to ten) until the rollout is over, printing progress such as `TESTING: tested 12/40, applied 0/40` to stderr, and exits 0 only when every organization applied; a refused, expired, stale or partly applied rollout, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out all exit 1, naming the organizations. `--timeout` is in seconds (default 1800); the rollout goes on without you. Reading a rollout without `--wait` always exits 0. True-super users only |
-| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]` | Apply a `BEHIND` rollout's left-behind organizations again, as the user who pushed it; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. True-super users only |
+| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]` | Apply a `BEHIND` rollout's left-behind organizations again, acting as you; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. True-super users only |
 | `b6p marketplace tombstones` | List deleted repositories: tombstone, original name, id, archived. Super users only |
 | `b6p marketplace purge <tombstone>` | **Irreversible**: destroys a tombstone, its history and tags with it. Asks you to type the tombstone name, or pass `--confirm-purge` (`--yes` alone never purges). Needs `registry:push`, a true-super user and the history-manager grant |
 

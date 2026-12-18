@@ -29,7 +29,15 @@ import {
   keptResetLine,
   statusHint,
 } from "../src/gitSetup";
-import { OFFER_HINT, OFFER_QUESTION, hintAfterPull, offerGitSetup, type GitSetupOffer } from "../src/gitSetupRun";
+import {
+  OFFER_HINT,
+  OFFER_QUESTION,
+  hintAfterPull,
+  offerGitSetup,
+  runSetupGit,
+  settleHeldBack,
+  type GitSetupOffer,
+} from "../src/gitSetupRun";
 import { CliPrompt } from "../src/providers/CliPrompt";
 import { isolatedEnv } from "./isolatedEnv";
 
@@ -179,6 +187,188 @@ test("the helper is recognised by position only: `auth git-credential ...`, not 
   assert.equal(nodeGuardExitCode(argv("script", "pull", "--workspace", "git-credential", "https://x")), 1);
 });
 
+// ── Unit: held-back helpers ───────────────────────────────────────────
+
+const HELD = { host: "*.bluestep.net", helpers: ["store", "includeif.gitdir:~/work/.path"] };
+
+function settleSpec(over: Partial<Parameters<typeof settleHeldBack>[0]> = {}) {
+  const asked: string[] = [];
+  const said: string[] = [];
+  let replaced = 0;
+  const first = setupResult({ heldBack: [HELD] });
+  const spec = {
+    first,
+    interactive: true,
+    confirm: async (message: string, _options: string[]) => {
+      asked.push(message);
+      return "Yes";
+    },
+    info: (m: string) => said.push(m),
+    replace: async () => {
+      replaced++;
+      return setupResult({ heldBack: [] });
+    },
+    ...over,
+  };
+  return { spec, asked, said, replaced: () => replaced, first };
+}
+
+test("held back: the report names per host what git asks now, an includeif key as a conditional include", () => {
+  const lines = describeSetup(
+    setupResult({ heldBack: [HELD], hosts: [host({ host: "*.bluestep.net", configured: false })] }),
+    "/g"
+  );
+  assert.ok(
+    lines.info.some((l) =>
+      l.includes(
+        "git currently asks these for *.bluestep.net: `store`, and whatever the file named by `includeif.gitdir:~/work/.path` adds"
+      )
+    )
+  );
+  assert.deepEqual(lines.warn, []);
+  assert.deepEqual(
+    describeSetup(setupResult(), "/g").info.filter((l) => l.startsWith("Left alone")),
+    []
+  );
+});
+
+test("held back and interactive: the question says what replacing does; yes sets up again replacing", async () => {
+  const t = settleSpec();
+  const result = await settleHeldBack(t.spec);
+  assert.equal(t.replaced(), 1);
+  assert.deepEqual(result.heldBack, []);
+  assert.equal(t.asked.length, 1);
+  assert.match(t.asked[0], /Let b6p answer for these sites instead\? Git then asks b6p, and not the helpers listed/);
+  assert.deepEqual(t.said, []);
+});
+
+test("held back: no keeps the helpers and says how to replace later", async () => {
+  const t = settleSpec({ confirm: async () => "No" });
+  const result = await settleHeldBack(t.spec);
+  assert.equal(t.replaced(), 0);
+  assert.equal(result, t.first);
+  assert.deepEqual(t.said, [
+    "Those sites keep their helpers.",
+    "To replace them later, run `b6p auth setup-git` again and answer yes.",
+  ]);
+});
+
+test("held back: --yes, --json and no terminal never ask and never replace", async () => {
+  const t = settleSpec({ interactive: false });
+  await settleHeldBack(t.spec);
+  assert.equal(t.asked.length, 0);
+  assert.equal(t.replaced(), 0);
+  assert.equal(t.said.length, 2);
+});
+
+test("nothing held back: no question, no replace, nothing said", async () => {
+  const t = settleSpec({ first: setupResult() });
+  await settleHeldBack(t.spec);
+  assert.equal(t.asked.length, 0);
+  assert.equal(t.replaced(), 0);
+  assert.deepEqual(t.said, []);
+});
+
+/** `runSetupGit` on a stub core that holds one row back, with the real CliPrompt and a given stdin. */
+async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; typed?: string }) {
+  const calls: { replaceSiteHelpers?: boolean }[] = [];
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const prompt = new CliPrompt({ autoYes: opts.yes, json: opts.json, input, output });
+  const info: string[] = [];
+  const json: unknown[] = [];
+  prompt.info = (m: string) => void info.push(m);
+  const heldStatus = status({ hosts: [host({ host: "*.bluestep.net", source: "site-domain", configured: false })] });
+  const ctx = {
+    core: {
+      gitCredential: {
+        setupStatus: async () => heldStatus,
+        setupGit: async (o: { replaceSiteHelpers?: boolean }) => {
+          calls.push(o);
+          return setupResult({
+            added: [],
+            hosts: heldStatus.hosts,
+            heldBack: o.replaceSiteHelpers === true ? [] : [HELD],
+          });
+        },
+      },
+    },
+    prompt,
+    spinner: { stop: () => {} },
+    globalOpts: { yes: opts.yes, json: opts.json },
+    emitJson: (p: unknown) => void json.push(p),
+  } as unknown as Parameters<typeof runSetupGit>[0];
+  const before = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  Object.defineProperty(process.stdin, "isTTY", { value: opts.tty, configurable: true });
+  try {
+    const pending = runSetupGit(ctx);
+    if (opts.typed !== undefined) {
+      input.write(opts.typed);
+    }
+    await pending;
+  } finally {
+    if (before === undefined) {
+      delete (process.stdin as { isTTY?: boolean }).isTTY;
+    } else {
+      Object.defineProperty(process.stdin, "isTTY", before);
+    }
+    prompt.close();
+  }
+  return { calls, info, json };
+}
+
+test("runSetupGit with a row held back: --yes, --json and no TTY never replace", async () => {
+  for (const o of [
+    { yes: true, tty: true },
+    { json: true, tty: true },
+    { tty: false },
+    { yes: true, json: true, tty: false },
+  ]) {
+    const r = await runHeld(o);
+    assert.deepEqual(r.calls, [{ cwd: process.cwd() }], JSON.stringify(o));
+    assert.equal(r.json.length, 1);
+    assert.deepEqual((r.json[0] as { heldBack: unknown[] }).heldBack, [HELD]);
+  }
+});
+
+test("runSetupGit in a terminal: Enter is the default and means no; typing yes replaces", async () => {
+  const enter = await runHeld({ tty: true, typed: "\n" });
+  assert.equal(enter.calls.length, 1);
+  assert.ok(enter.info.includes("Those sites keep their helpers."));
+  const no = await runHeld({ tty: true, typed: "no\n" });
+  assert.equal(no.calls.length, 1);
+  const yes = await runHeld({ tty: true, typed: "yes\n" });
+  assert.deepEqual(yes.calls, [{ cwd: process.cwd() }, { cwd: process.cwd(), replaceSiteHelpers: true }]);
+});
+
+test("the replace question lists no as the first (default) option", async () => {
+  const seen: string[][] = [];
+  await settleHeldBack({
+    first: setupResult({ heldBack: [HELD] }),
+    interactive: true,
+    confirm: async (_m, options) => {
+      seen.push(options);
+      return options[0];
+    },
+    info: () => {},
+    replace: async () => assert.fail("Enter must not replace"),
+  });
+  assert.deepEqual(seen, [["No", "Yes"]]);
+});
+
+test("a held-back row keeps the token-exposure warning, without the move-your-entries advice", () => {
+  const lines = describeSetup(
+    setupResult({
+      heldBack: [HELD],
+      hosts: [host({ host: "*.bluestep.net", configured: false, alsoAsked: ["store"] })],
+    }),
+    "/g"
+  );
+  assert.deepEqual(lines.warn, [
+    "*.bluestep.net: git also asks `store`, which could see or keep the token wherever b6p answers.",
+  ]);
+});
+
 // ── Unit: wording ─────────────────────────────────────────────────────
 
 function host(over: Partial<GitCredentialHostStatus> = {}): GitCredentialHostStatus {
@@ -192,6 +382,7 @@ function setupResult(over: Partial<GitCredentialSetupResult> = {}): GitCredentia
     hosts: [host()],
     otherHelpers: [],
     keptResets: [],
+    heldBack: [],
     scope: "global",
     ...over,
   };
@@ -484,7 +675,10 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
 
   const before = await b6p(["auth", "status"]);
   assert.equal(before.code, 0);
-  assert.match(before.stderr, /git: not set up for gateway\.bluestep\.net \(git also asks `store`\)/);
+  assert.match(
+    before.stderr,
+    /git: not set up for gateway\.bluestep\.net, \*\.bluestep\.net \(git also asks `store`\)/
+  );
 
   const setup = await b6p(["auth", "setup-git"]);
   assert.equal(setup.code, 0, setup.stderr);
@@ -492,6 +686,11 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
     setup.stderr,
     new RegExp(`Set git to use b6p's token for gateway\\.bluestep\\.net, in .*\\.gitconfig\\.`)
   );
+  // The global `store` answers BlueStep sites unasked, so the *.bluestep.net pair is held back, not written;
+  // --yes never replaces it.
+  assert.match(setup.stderr, /git currently asks these for \*\.bluestep\.net: `store`\./);
+  assert.match(setup.stderr, /Those sites keep their helpers\.\nTo replace them later, run `b6p auth setup-git` again/);
+  assert.doesNotMatch(fs.readFileSync(gitconfig, "utf8"), /\*\.bluestep\.net/);
   assert.equal(setup.stdout, "");
   assert.match(fs.readFileSync(gitconfig, "utf8"), /\[credential "https:\/\/gateway\.bluestep\.net"\]\n\thelper =\n/);
 
@@ -502,7 +701,8 @@ test("e2e: setup-git, status, plain git, removal", posixOnly, async () => {
   assert.equal(json.code, 0);
   const body = JSON.parse(json.stdout) as { authenticated: boolean; git: { configured: boolean; error: null } };
   assert.equal(body.authenticated, true);
-  assert.equal(body.git.configured, true);
+  // The held-back *.bluestep.net row is not set up, so git is not set up for every host b6p answers for.
+  assert.equal(body.git.configured, false);
   assert.equal(body.git.error, null);
 
   // git itself, through the stand-in `b6p` on PATH.
