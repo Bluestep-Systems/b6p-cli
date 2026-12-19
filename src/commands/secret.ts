@@ -611,7 +611,7 @@ export function registerSecretCommands(program: Command): void {
     )
     .option("--user <id>", "Grant a user (the platform's id for them)")
     .option("--group <id>", "Grant a group")
-    .option("--script <id>", "Grant a script (its draft and published versions share one grant)")
+    .option("--script <id>", "Grant a script (only its published version can use the grant; a draft run is refused)")
     .option("--read", "Read values (get, run; scripts: B.secret.ref and, where allowed, B.secret.get)")
     .option("--write", "Create, change and delete secrets (not read them)")
     .option("--admin", "Change the project's grants and remove the project")
@@ -650,7 +650,9 @@ export function registerSecretCommands(program: Command): void {
             }
             const lines = [`Granted ${who} ${plan.levels.join(", ")} on project ${shown(projectName)}.`];
             if (plan.principalType === "script" && plan.levels.includes("read")) {
-              lines.push("Everyone who can edit the script, and every library it imports, can use this access too.");
+              lines.push(
+                "Only its published version can use it: everyone who can publish the script, and every library it imports, can use this access too."
+              );
             }
             printResult(ctx, lines.join("\n"), {
               project: projectName,
