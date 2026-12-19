@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Needs b6p-core 1.16.0 (`core.secrets`).
+## [1.17.0] — 2026-12-18
+
+Needs b6p-core 1.16.0 (`core.secrets`), and a site whose secret store is switched on.
 
 ### Added
 
