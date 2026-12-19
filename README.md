@@ -34,11 +34,11 @@ For machines without Node.js or npm, each
 [GitHub Release](https://github.com/Bluestep-Systems/b6p-cli/releases) also ships a self-contained
 `b6p` binary with Node bundled in — download one file and run it.
 
-| Platform | Asset |
-|---|---|
-| Windows (x64) | `b6p-windows-x64.exe` |
-| macOS (Intel / x64) | `b6p-macos-x64` |
-| macOS (Apple Silicon / arm64) | `b6p-macos-arm64` |
+| Platform                      | Asset                 |
+| ----------------------------- | --------------------- |
+| Windows (x64)                 | `b6p-windows-x64.exe` |
+| macOS (Intel / x64)           | `b6p-macos-x64`       |
+| macOS (Apple Silicon / arm64) | `b6p-macos-arm64`     |
 
 Each asset has a matching `<asset>.sha256` checksum sidecar. Download the latest with:
 
@@ -49,10 +49,10 @@ https://github.com/Bluestep-Systems/b6p-cli/releases/latest/download/<asset>
 Install by saving the file into the shared BlueStep tools directory under the bare command name, then
 ensuring that directory is on your `PATH`:
 
-| | Directory | Save as |
-|---|---|---|
+|         | Directory                      | Save as   |
+| ------- | ------------------------------ | --------- |
 | Windows | `%LOCALAPPDATA%\BlueStep\bin\` | `b6p.exe` |
-| macOS | `~/.bluestep/bin/` | `b6p` |
+| macOS   | `~/.bluestep/bin/`             | `b6p`     |
 
 Then `b6p <command>` works from any shell, with no Node or npm present. On macOS the binary is ad-hoc
 signed (so it runs) but not notarized; a copy downloaded via a browser may be quarantined by Gatekeeper —
@@ -107,14 +107,14 @@ in the current folder or on `PATH`. Ctrl-C stops waiting (exit `130`); the code 
 own after 10 minutes. If the approval had already arrived when you pressed Ctrl-C, its token is stored: b6p says it
 is signed in anyway (the token it replaced was not revoked) and exits `0`.
 
-| Flag | |
-|---|---|
+| Flag                |                                                                                                                                                                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `--hostname <host>` | Sign in to another gateway (`gateway.myassn.com`, or an `https://` address). Nothing changes while it waits; it becomes the configured `gatewayUrl`, together with its token, only when the sign-in succeeds. Not with `--with-token` |
-| `--no-browser` | Print the address; never offer to open a browser |
-| `--with-token` | Read a token from stdin and store it, as `b6p auth set` does |
-| `--setup-git` | Set git up to use the token without a terminal too (piped, `--yes`, `--json`) |
-| `--no-setup-git` | Do not set git up to use the token, even at a terminal |
-| `--web` | Accepted for gh's muscle memory; the browser is the only way |
+| `--no-browser`      | Print the address; never offer to open a browser                                                                                                                                                                                      |
+| `--with-token`      | Read a token from stdin and store it, as `b6p auth set` does                                                                                                                                                                          |
+| `--setup-git`       | Set git up to use the token without a terminal too (piped, `--yes`, `--json`)                                                                                                                                                         |
+| `--no-setup-git`    | Do not set git up to use the token, even at a terminal                                                                                                                                                                                |
+| `--web`             | Accepted for gh's muscle memory; the browser is the only way                                                                                                                                                                          |
 
 Already signed in, `b6p auth login` asks first on a terminal ("Sign in again?", default no; for a pasted token
 "Replace it with a browser sign-in?", default yes); `--yes`, `--json` or no terminal go on. A new sign-in revokes
@@ -240,19 +240,19 @@ platform; the verbs beneath it act on that part.
 
 ### `b6p script` — script trees
 
-| Command | Purpose |
-|---|---|
-| `b6p script pull <webdav-url>` | Pull a script by URL (clones its git draft) |
-| `b6p script pull <webdav-url> --enable-git` | Same, and switch a script still on WebDAV to git without asking (one-way) |
-| `b6p script pull --file <path>` | Pull using metadata stored with a local file |
-| `b6p script push --file <path>` | Push local files to the platform |
-| `b6p script push --file <path> --snapshot --message "…"` | Commit the draft with a message and publish it |
-| `b6p script push --file <path> --author "Jane Doe <jane@example.com>"` | Push as a given commit author |
-| `b6p script push --file <path> --overwrite <file>` | Push, overwriting a file that changed on the platform |
-| `b6p script audit --file <path>` | Diff local vs. server |
-| `b6p script audit --file <path> --pull` | Audit and pull if differences found |
-| `b6p script deploy <config.json>` | Multi-target deploy from a config file |
-| `b6p script setup --file <path>` | Print the web-UI setup URL for a script |
+| Command                                                                | Purpose                                                                   |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `b6p script pull <webdav-url>`                                         | Pull a script by URL (clones its git draft)                               |
+| `b6p script pull <webdav-url> --enable-git`                            | Same, and switch a script still on WebDAV to git without asking (one-way) |
+| `b6p script pull --file <path>`                                        | Pull using metadata stored with a local file                              |
+| `b6p script push --file <path>`                                        | Push local files to the platform                                          |
+| `b6p script push --file <path> --snapshot --message "…"`               | Commit the draft with a message and publish it                            |
+| `b6p script push --file <path> --author "Jane Doe <jane@example.com>"` | Push as a given commit author                                             |
+| `b6p script push --file <path> --overwrite <file>`                     | Push, overwriting a file that changed on the platform                     |
+| `b6p script audit --file <path>`                                       | Diff local vs. server                                                     |
+| `b6p script audit --file <path> --pull`                                | Audit and pull if differences found                                       |
+| `b6p script deploy <config.json>`                                      | Multi-target deploy from a config file                                    |
+| `b6p script setup --file <path>`                                       | Print the web-UI setup URL for a script                                   |
 
 > **Moved.** These were previously top-level (`b6p push`, `b6p pull`, …). The old
 > spellings still work but are deprecated, warn on use, and **will be removed in a future release** —
@@ -260,11 +260,11 @@ platform; the verbs beneath it act on that part.
 
 ### `b6p component` — BlueStep One custom components
 
-| Command | Purpose |
-|---|---|
+| Command                                                       | Purpose                                                                                                                                     |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `b6p component build [repo-url] [--ref <branch>] [--no-wait]` | Ask the platform to build the component (default: its `draft` branch) and wait for the result. `--no-wait` returns once the build is queued |
-| `b6p component status [repo-url] [--sha <sha>]` | Show the newest build, or the newest build of one commit |
-| `b6p component publish [repo-url]` | Publish the current draft. The platform refuses unless that exact commit has a `SUCCEEDED` build; publish never builds |
+| `b6p component status [repo-url] [--sha <sha>]`               | Show the newest build, or the newest build of one commit                                                                                    |
+| `b6p component publish [repo-url]`                            | Publish the current draft. The platform refuses unless that exact commit has a `SUCCEEDED` build; publish never builds                      |
 
 `repo-url` is the component's git URL, `https://<host>/git/component/<name>.git`. Inside a clone of the
 component's repo you can leave it out: it is read from the clone's `origin`. A push to `draft` builds nothing by
@@ -277,15 +277,15 @@ one. `build` waits up to 15 minutes, and keeps waiting through a short network o
 runs out the build is not cancelled; the command prints the `status` command that reads it later. `publish` is
 sent once and never repeated.
 
-| Outcome | Exit |
-|---|---|
-| `build`: the build `SUCCEEDED`, or was queued with `--no-wait` | `0` |
-| `build`: the build `FAILED`, or the wait ran out | `1` |
-| `status`: any answer, also "Never built." and a `FAILED` build (read the `state`) | `0` |
-| `publish`: published | `0` |
-| `publish`: the platform refused. Its reason is printed, then how to go on (the build command, when a missing build may be the reason) | `1` |
-| `publish`: the answer could not be read. It is then not known whether the draft was published; the `status` command is printed | `1` |
-| Any error: unknown component (the names that exist are listed), not a component URL, no sign-in, network | `1` |
+| Outcome                                                                                                                               | Exit |
+| ------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `build`: the build `SUCCEEDED`, or was queued with `--no-wait`                                                                        | `0`  |
+| `build`: the build `FAILED`, or the wait ran out                                                                                      | `1`  |
+| `status`: any answer, also "Never built." and a `FAILED` build (read the `state`)                                                     | `0`  |
+| `publish`: published                                                                                                                  | `0`  |
+| `publish`: the platform refused. Its reason is printed, then how to go on (the build command, when a missing build may be the reason) | `1`  |
+| `publish`: the answer could not be read. It is then not known whether the draft was published; the `status` command is printed        | `1`  |
+| Any error: unknown component (the names that exist are listed), not a component URL, no sign-in, network                              | `1`  |
 
 With `--json`, stdout is one document: the build as the platform reports it (`buildId`, `ref`, `sha`, `state`,
 `diagnostics`, `log`, `entryUrl`, `queuedAt`, `finishedAt`, `componentRowVersion`), `null` when there is no
@@ -305,11 +305,11 @@ About the URL read from a clone:
 
 ### `b6p site` — GitSites
 
-| Command | Purpose |
-|---|---|
-| `b6p site deploy [repo-url] [--no-wait]` | Deploy every GitSite fed by a BlueStep Git general repo, and wait for the result. `--no-wait` returns once the deploys are queued |
-| `b6p site deploy --site <id> [--host <origin>] [--no-wait]` | Deploy one GitSite, named by its topId |
-| `b6p site status --site <id> [--host <origin>]` | Show one GitSite's deploy status |
+| Command                                                     | Purpose                                                                                                                           |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `b6p site deploy [repo-url] [--no-wait]`                    | Deploy every GitSite fed by a BlueStep Git general repo, and wait for the result. `--no-wait` returns once the deploys are queued |
+| `b6p site deploy --site <id> [--host <origin>] [--no-wait]` | Deploy one GitSite, named by its topId                                                                                            |
+| `b6p site status --site <id> [--host <origin>]`             | Show one GitSite's deploy status                                                                                                  |
 
 `repo-url` is the general repo's git URL, `https://<host>/git/general/<name>.git`. Inside a clone of that repo you
 can leave it out: it is read from the clone's `origin`, as `b6p component` reads it. So a pipeline that has just
@@ -329,13 +329,13 @@ served. `deploy` waits up to 10 minutes in all for the sites to reach `DEPLOYED`
 through a short network or gateway failure. When the wait runs out the deploy is not cancelled; the command prints the
 `status` command that reads it later. A deploy is sent once and never repeated.
 
-| Outcome | Exit |
-|---|---|
-| `deploy`: every site `DEPLOYED`, or queued with `--no-wait` | `0` |
-| `deploy`: a site `FAILED`, or the wait ran out | `1` |
-| `deploy` by repo: no GitSite you may edit deploys from that repository (a pipeline that expected a deploy must not go green) | `1` |
-| `status`: any answer, also `NOT_DEPLOYED` and `FAILED` (read the `state`) | `0` |
-| Any error: unknown site, not a GitSite, not permitted, not a general repo URL, no sign-in, network | `1` |
+| Outcome                                                                                                                      | Exit |
+| ---------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `deploy`: every site `DEPLOYED`, or queued with `--no-wait`                                                                  | `0`  |
+| `deploy`: a site `FAILED`, or the wait ran out                                                                               | `1`  |
+| `deploy` by repo: no GitSite you may edit deploys from that repository (a pipeline that expected a deploy must not go green) | `1`  |
+| `status`: any answer, also `NOT_DEPLOYED` and `FAILED` (read the `state`)                                                    | `0`  |
+| Any error: unknown site, not a GitSite, not permitted, not a general repo URL, no sign-in, network                           | `1`  |
 
 With `--json`, stdout is one document: the site's deploy status (`siteId`, `state`, `source`, `ref`,
 `deployedCommit`, `error`) for `--site` and `status`, an array of them for a deploy by repo (`[]` when none),
@@ -346,22 +346,22 @@ it refuses.
 
 ### `b6p auth` — credentials
 
-| Command | Purpose |
-|---|---|
-| `b6p auth login [--hostname <host>] [--no-browser] [--with-token] [--setup-git \| --no-setup-git]` | Sign in through the browser with a one-time code ([details](#signing-in)) |
-| `b6p auth logout [--revoke]` | Revoke the token `auth login` made and forget it; a pasted token only with `--revoke` ([details](#signing-out)) |
-| `b6p auth refresh` | Renew the token `auth login` made now, to a fresh 90 days ([details](#renewal)) |
-| `b6p auth set [--setup-git \| --no-setup-git]` | Set or update the access token (paste one from My Account; for CI and accounts that can't use `auth login`) |
-| `b6p auth status` | Report how b6p is signed in (browser sign-in or pasted, account, token name, scopes, expiry) and whether git is set up to use it (never prompts, offline) |
-| `b6p auth status --check` | Also ask the gateway whether it takes the token for BlueStep's tools: live, with the `mcp` and `kb:read` scopes; its expiry and whether it is refreshable. Exits `1` when not ([details](#checking-the-token-with-the-gateway)) |
-| `b6p auth setup-git` | Set git to use the token for plain `git pull` and `git push` ([details](#plain-git-pull-and-git-push)) |
-| `b6p auth setup-git --remove` | Take b6p's entries out of your git config |
-| `b6p auth clear` | Clear the stored token |
-| `b6p auth token list` | List your own tokens, expired ones included, marked `(expired)` (the secret is never shown) |
-| `b6p auth token create --alias <a> --scopes <s,…> [--expires <90d\|date\|date-time\|never>] [--refreshable]` | Mint a token; the secret is printed once. `--refreshable` mints it refreshable (asks first; `--yes` goes ahead) |
-| `b6p auth token revoke --tokenid <alias\|id>` | Revoke one of your tokens |
-| `b6p auth token rotate --tokenid <alias\|id> [--days <1-365>]` | Replace a token (same alias, scopes and end date); the old one dies at once. `--days` gives a refreshable token a new expiry that many days from now |
-| `b6p auth token refreshable <on\|off> --tokenid <alias\|id>` | Turn a token's refreshable flag on or off (the `REFRESHABLE` column of `list` shows it). Turning it on asks first, since a refreshable token can be kept alive indefinitely; `--yes` goes ahead |
+| Command                                                                                                      | Purpose                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b6p auth login [--hostname <host>] [--no-browser] [--with-token] [--setup-git \| --no-setup-git]`           | Sign in through the browser with a one-time code ([details](#signing-in))                                                                                                                                                       |
+| `b6p auth logout [--revoke]`                                                                                 | Revoke the token `auth login` made and forget it; a pasted token only with `--revoke` ([details](#signing-out))                                                                                                                 |
+| `b6p auth refresh`                                                                                           | Renew the token `auth login` made now, to a fresh 90 days ([details](#renewal))                                                                                                                                                 |
+| `b6p auth set [--setup-git \| --no-setup-git]`                                                               | Set or update the access token (paste one from My Account; for CI and accounts that can't use `auth login`)                                                                                                                     |
+| `b6p auth status`                                                                                            | Report how b6p is signed in (browser sign-in or pasted, account, token name, scopes, expiry) and whether git is set up to use it (never prompts, offline)                                                                       |
+| `b6p auth status --check`                                                                                    | Also ask the gateway whether it takes the token for BlueStep's tools: live, with the `mcp` and `kb:read` scopes; its expiry and whether it is refreshable. Exits `1` when not ([details](#checking-the-token-with-the-gateway)) |
+| `b6p auth setup-git`                                                                                         | Set git to use the token for plain `git pull` and `git push` ([details](#plain-git-pull-and-git-push))                                                                                                                          |
+| `b6p auth setup-git --remove`                                                                                | Take b6p's entries out of your git config                                                                                                                                                                                       |
+| `b6p auth clear`                                                                                             | Clear the stored token                                                                                                                                                                                                          |
+| `b6p auth token list`                                                                                        | List your own tokens, expired ones included, marked `(expired)` (the secret is never shown)                                                                                                                                     |
+| `b6p auth token create --alias <a> --scopes <s,…> [--expires <90d\|date\|date-time\|never>] [--refreshable]` | Mint a token; the secret is printed once. `--refreshable` mints it refreshable (asks first; `--yes` goes ahead)                                                                                                                 |
+| `b6p auth token revoke --tokenid <alias\|id>`                                                                | Revoke one of your tokens                                                                                                                                                                                                       |
+| `b6p auth token rotate --tokenid <alias\|id> [--days <1-365>]`                                               | Replace a token (same alias, scopes and end date); the old one dies at once. `--days` gives a refreshable token a new expiry that many days from now                                                                            |
+| `b6p auth token refreshable <on\|off> --tokenid <alias\|id>`                                                 | Turn a token's refreshable flag on or off (the `REFRESHABLE` column of `list` shows it). Turning it on asks first, since a refreshable token can be kept alive indefinitely; `--yes` goes ahead                                 |
 
 `auth token` manages only your **own** tokens and needs the `tokens:self` scope. `create` and `rotate`
 print the new secret **once**, alone on stdout (so `TOKEN=$(b6p auth token create …)` captures it), with
@@ -381,14 +381,14 @@ A new token can never outlive the token that creates it: an explicit `--expires`
 
 ### `b6p kb` — knowledge bases
 
-| Command | Purpose |
-|---|---|
-| `b6p kb list [--scope global\|tenant] [--tenant U…]` | List the knowledge bases you may read, whether you may push, and each one's STATUS (`ok`, `branch-mismatch`, `repo-only`, `row-only`, `unconfirmed`, `undescribed`; a note under the table explains each one present) |
-| `b6p kb pull <ref> [dir]` | Clone a knowledge base into a folder (default `./<name>`, or `./<tenant>-<name>` for a tenant's), or fast-forward an existing clone |
-| `b6p kb read <ref> [page] [--clone <dir>] [--no-fallback]` | Print one page (default the README) on stdout, untouched: from the gateway for Docs and the internal knowledge bases, else from a clone ([details](#reading-a-page)) |
-| `b6p kb push [dir]` | Push a clone (default: the current folder, or the clone that contains it) to the knowledge base's live branch |
+| Command                                                                                                                     | Purpose                                                                                                                                                                                                                                                             |
+| --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b6p kb list [--scope global\|tenant] [--tenant U…]`                                                                        | List the knowledge bases you may read, whether you may push, and each one's STATUS (`ok`, `branch-mismatch`, `repo-only`, `row-only`, `unconfirmed`, `undescribed`; a note under the table explains each one present)                                               |
+| `b6p kb pull <ref> [dir]`                                                                                                   | Clone a knowledge base into a folder (default `./<name>`, or `./<tenant>-<name>` for a tenant's), or fast-forward an existing clone                                                                                                                                 |
+| `b6p kb read <ref> [page] [--clone <dir>] [--no-fallback]`                                                                  | Print one page (default the README) on stdout, untouched: from the gateway for Docs and the internal knowledge bases, else from a clone ([details](#reading-a-page))                                                                                                |
+| `b6p kb push [dir]`                                                                                                         | Push a clone (default: the current folder, or the clone that contains it) to the knowledge base's live branch                                                                                                                                                       |
 | `b6p kb create <name> [--title <t>] [--live-branch <b>] [--access public\|private\|true-supers\|supers] [--confirm-public]` | Register a global knowledge base (and its repository). Defaults: title = name, branch `main`, private. `true-supers` is for BlueStep staff (true-supers) only (`fleet-supers`, its old name, is still accepted); `supers` is for BlueStep staff and reseller supers |
-| `b6p kb set <name> [--title <t>] [--live-branch <b>] [--access public\|private\|true-supers\|supers] [--confirm-public]` | Change a global knowledge base's title, live branch or access, in one request; at least one option is required |
+| `b6p kb set <name> [--title <t>] [--live-branch <b>] [--access public\|private\|true-supers\|supers] [--confirm-public]`    | Change a global knowledge base's title, live branch or access, in one request; at least one option is required                                                                                                                                                      |
 
 `<ref>` is `<name>` for a global knowledge base or `U<number>/<name>` for a tenant's; names and the tenant match in any letter case, and the local folder uses the canonical name. Pulls never
 overwrite local changes (the dirty paths are listed) and pushes are fast-forward only: if the knowledge
@@ -429,22 +429,87 @@ not answer, or `null`) and `source` (for `not-found`: `gateway` or `clone`).
 
 ### `b6p marketplace` — marketplace repositories
 
-| Command | Purpose |
-|---|---|
-| `b6p marketplace list` | List repositories with their default branch, tags and whether they are archived |
-| `b6p marketplace get <name>` | Show one repository: description, website, topics, archived, default branch, tags and clone URL. Finds an empty repository just created, which `list` does not |
-| `b6p marketplace create <name> [--description <t>] [--website <url>] [--topic <t>]...` | Create an empty private repository (or adopt an empty one left by an earlier attempt) and print its clone URL; `--topic` may repeat. Super users only. Push `main` alone first, then its tags |
-| `b6p marketplace pull <name> [dir] [--ref <tag\|branch>]` | Clone a repository into a folder (default `./<name>`), or fast-forward an existing clone |
-| `b6p marketplace edit <name> [--description <t>] [--website <url>] [--topic <t>]... [--clear-topics]` | Change only the options given (`--topic` replaces the topics; repeat it for several). `--description ""` and `--website ""` clear those; `--clear-topics` clears the topics. With no option it is refused. Super users only; refused while the repository is archived |
-| `b6p marketplace archive <name>` / `unarchive <name>` | Make a repository read-only (clone and fetch work; push, edit and rename are refused) or writable again. Super users only |
-| `b6p marketplace rename <name> <new-name>` | Rename; prints the new clone URL. Clones of the old URL keep working through a redirect; point one at the new URL with `git remote set-url origin <url>`. Super users only; refused while archived |
-| `b6p marketplace delete <name>` | Rename the repository to an archived tombstone `_deleted-<id>-<name>`; nothing is destroyed and the name can be created again. Asks you to type the name, or pass `--yes`. Super users only |
-| `b6p marketplace push-status <name> [id] [--wait] [--timeout <seconds>]` | What the gateway did with a push to a marketplace repository (a *rollout*): the newest one, or the one with that id, with each organization's status, code and reason (organizations that need attention first, then those still waiting); the older ones are listed briefly. `--wait` polls (a pause of one second growing to ten) until the rollout is over, printing progress such as `TESTING: tested 12/40, applied 0/40` to stderr, and exits 0 only when every organization applied; a refused, expired, stale or partly applied rollout, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out all exit 1, naming the organizations. `--timeout` is in seconds (default 1800); the rollout goes on without you. Reading a rollout without `--wait` always exits 0. True-super users only |
-| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]` | Apply a `BEHIND` rollout's left-behind organizations again, acting as you; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. True-super users only |
-| `b6p marketplace tombstones` | List deleted repositories: tombstone, original name, id, archived. Super users only |
-| `b6p marketplace purge <tombstone>` | **Irreversible**: destroys a tombstone, its history and tags with it. Asks you to type the tombstone name, or pass `--confirm-purge` (`--yes` alone never purges). Needs `registry:push`, a true-super user and the history-manager grant |
+| Command                                                                                               | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b6p marketplace list`                                                                                | List repositories with their default branch, tags and whether they are archived                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `b6p marketplace get <name>`                                                                          | Show one repository: description, website, topics, archived, default branch, tags and clone URL. Finds an empty repository just created, which `list` does not                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `b6p marketplace create <name> [--description <t>] [--website <url>] [--topic <t>]...`                | Create an empty private repository (or adopt an empty one left by an earlier attempt) and print its clone URL; `--topic` may repeat. Super users only. Push `main` alone first, then its tags                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `b6p marketplace pull <name> [dir] [--ref <tag\|branch>]`                                             | Clone a repository into a folder (default `./<name>`), or fast-forward an existing clone                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `b6p marketplace edit <name> [--description <t>] [--website <url>] [--topic <t>]... [--clear-topics]` | Change only the options given (`--topic` replaces the topics; repeat it for several). `--description ""` and `--website ""` clear those; `--clear-topics` clears the topics. With no option it is refused. Super users only; refused while the repository is archived                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `b6p marketplace archive <name>` / `unarchive <name>`                                                 | Make a repository read-only (clone and fetch work; push, edit and rename are refused) or writable again. Super users only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `b6p marketplace rename <name> <new-name>`                                                            | Rename; prints the new clone URL. Clones of the old URL keep working through a redirect; point one at the new URL with `git remote set-url origin <url>`. Super users only; refused while archived                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `b6p marketplace delete <name>`                                                                       | Rename the repository to an archived tombstone `_deleted-<id>-<name>`; nothing is destroyed and the name can be created again. Asks you to type the name, or pass `--yes`. Super users only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `b6p marketplace push-status <name> [id] [--wait] [--timeout <seconds>]`                              | What the gateway did with a push to a marketplace repository (a _rollout_): the newest one, or the one with that id, with each organization's status, code and reason (organizations that need attention first, then those still waiting); the older ones are listed briefly. `--wait` polls (a pause of one second growing to ten) until the rollout is over, printing progress such as `TESTING: tested 12/40, applied 0/40` to stderr, and exits 0 only when every organization applied; a refused, expired, stale or partly applied rollout, any organization behind (`ATTEMPTS_EXHAUSTED` included) and a wait that ran out all exit 1, naming the organizations. `--timeout` is in seconds (default 1800); the rollout goes on without you. Reading a rollout without `--wait` always exits 0. True-super users only |
+| `b6p marketplace retry <name> <id> [--wait] [--timeout <seconds>]`                                    | Apply a `BEHIND` rollout's left-behind organizations again, acting as you; records you as the one who retried. Asks you to type the repository name, or pass `--yes`. `--wait` and `--timeout` follow the retry to its end exactly as `push-status --wait` does (same progress, exit codes and deadline); without `--wait` it prints the `push-status` command to follow it. True-super users only                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `b6p marketplace tombstones`                                                                          | List deleted repositories: tombstone, original name, id, archived. Super users only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `b6p marketplace purge <tombstone>`                                                                   | **Irreversible**: destroys a tombstone, its history and tags with it. Asks you to type the tombstone name, or pass `--confirm-purge` (`--yes` alone never purges). Needs `registry:push`, a true-super user and the history-manager grant                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 A plain working clone, unrelated to any script. There is no push of its own: push with plain `git`. A push to a marketplace repository returns at once (`accepted, pending: testing N organizations`); the gateway then tests it in every organization that runs the package, moves the repository, and applies it to each organization as the pusher. `push-status` shows how that went, and `git push` followed by `b6p marketplace push-status <name> --wait` gives a script a pass or fail.
+
+### `b6p secret` — tenant secrets
+
+A tenant's secrets live in **projects** (every tenant has `default`), each with separate `read`, `write` and
+`admin` grants for users, groups and scripts: `write` does not give `read`, and only `admin` (or a super user)
+changes grants. A secret is named `[<project>/]<name>`; a bare name is in `default`. Every verb talks to one tenant:
+`--host https://<tenant host>`, or a default set once with `b6p config set secretsHost https://<tenant host>`.
+The tenant must have secrets switched on (a BlueStep true super user does that).
+
+| Command                                                                                                                                         | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `b6p secret project list`                                                                                                                       | The projects you hold a grant on, with your access on each                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `b6p secret project create <name> [--description <text>]`                                                                                       | Create a project (organization administrators and super users); you get `admin` on it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `b6p secret project rm <name>`                                                                                                                  | Remove a project (`admin`); refused while it holds secrets                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `b6p secret list [--project <p>]`                                                                                                               | A project's secrets (default: `default`): whether each has a value, whether scripts may read it, its allowed hosts (`none (no script use)` when it has none), its last change. Never values                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `b6p secret set [<project>/]<name> [--readable\|--no-readable] [--allowed-host <h>]... [--clear-allowed-hosts] [--keep-value] [--keep-newline]` | Create or change a secret (`write`). **The value is read from stdin** (`b6p secret set API_KEY < key.txt`), or typed at a prompt in a terminal (one line, not echoed; a multi-line paste is refused whole, and must be piped in), never from an argument: a value on the command line is refused unquoted. One trailing line ending is removed unless `--keep-newline`. `--readable` lets granted scripts read the value with `B.secret.get` (off by default: scripts hold a reference). `--allowed-host` names a host scripts may send it to (repeat it; replaces the list). **A secret with no allowed hosts cannot be used by any script**, by reference or by value, until a host is added: `--clear-allowed-hosts` empties the list, and `set` warns whenever it leaves a secret with none (under `--json`, a `warnings` entry with code `NO_ALLOWED_HOSTS`). The old `--any-host` is refused: an empty list no longer means any host. Those three need `admin` on the project: `write` alone stores and replaces values only. `--keep-value` changes only those settings |
+| `b6p secret get [<project>/]<name> [--reveal]`                                                                                                  | Print the value to stdout (`read`; audited as a CLI read). Piped or redirected, it is printed exactly, without a newline; under `--json` it is the `value` field. **To a terminal it is refused unless `--reveal`** (nothing is read), pointing at `run`; with `--reveal` it is printed with a newline and a note on stderr points at `run`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `b6p secret rm [<project>/]<name> [--confirm-delete]`                                                                                           | Delete a secret and its value for good (`write`; there is no history). Asks you to type the name; `--confirm-delete` skips that, `--yes` alone never deletes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `b6p secret grant <project>`                                                                                                                    | List the project's grants (`admin`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `b6p secret grant <project> --user\|--group\|--script <id> --read\|--write\|--admin...`                                                         | Grant one or more levels (`admin`). A script's grant is used only by its published version (a draft run is refused); everyone who can publish the script, and every library it imports, gets its access too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `b6p secret grant <project> --user\|--group\|--script <id> --revoke`                                                                            | Remove every level that user, group or script holds on the project                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `b6p secret run <name>... -- <command> [args...]`                                                                                               | Run a command with the named secrets as its environment variables (each under the secret's own name), masking their values in its output                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `b6p secret run --project <p> -- <command> [args...]`                                                                                           | The same with every secret in the project that has a value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+
+**`run` is what an agent or a script should use**: the value reaches the command's environment without passing
+through stdout, shell history or a model's context. Its stdout and stderr pass through b6p, which replaces every
+value (and each line of a multi-line value) with `***`, a value split across writes included; its stdin is its own.
+The exit code is the command's (`128 +` the signal number when a signal ended it), and SIGTERM and SIGHUP are passed on.
+Ctrl-C in a terminal reaches the command directly, once (b6p waits for it to exit); a SIGINT sent to b6p without a
+terminal is passed on. Before any value is read, the names to be passed are listed on stderr, and a secret is refused (never renamed)
+when its name is not an environment variable name (letters, digits and `_`, not starting with a digit), when it is
+on the denylist of names that make programs run code, load libraries or look for programs elsewhere (`PATH`, `HOME`,
+`NODE_OPTIONS`, `CLASSPATH`, names starting `LD_`, `DYLD_`, `NODE_`, `GIT_`, `SSH_`, `PYTHON`, `NPM_CONFIG_` and more),
+when a variable of that name is already set in b6p's environment, or when two secrets share it. Without this, someone
+with only `write` on a project could plant `NODE_OPTIONS` and take over the command of whoever reads it. No shell runs the command:
+use `sh -c '…'` for pipes or variables (on Windows, run `npm` and other `.cmd` programs through `cmd /c`).
+
+**Masking prevents accidents, not intent.** A command that prints a value in another form (encoded, reversed,
+split across lines, written to a file) still shows it, and `run X -- env` prints the masked form only because the
+value appears whole. It misses encoded copies an accident can produce too: base64 (`curl -u` prints an
+`Authorization: Basic` header), URL-encoding (a database URL) and JSON escaping. A very short value (`5`, `y`) is
+masked everywhere it appears, which garbles the output and can itself show the value.
+
+Tenant secrets need a token holding `secrets:read` (reads, `get`, `run`) or `secrets:write` (`set`, `rm`, projects
+and grants); the tenant checks them on every request, whatever else the token holds. **Never add these scopes to the
+token b6p uses for everything else**: that token also goes to the gateway, to MCP clients (`auth mcp-headers`) and to
+git (`auth git-credential`), so anything holding it for that work could then read your vendor keys. Tenant secrets
+use a separate token holding only those scopes, and never the everyday one:
+
+| Command                   | Purpose                                                                                                                                                                                                                                                                                                 |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b6p secret token set`    | Store the secrets token: create it on the token page of My Account holding only `secrets:read` and/or `secrets:write`, then pipe it in (`b6p secret token set < token.txt`) or type it at a prompt that echoes nothing. A token on the command line is refused unquoted, and so is b6p's everyday token |
+| `b6p secret token status` | Whether one is stored: its prefix and when, never the value. `--json`: `{ present, prefix, storedAt }`                                                                                                                                                                                                  |
+| `b6p secret token forget` | Forget it (asks you to type `forget`; `--yes` goes ahead). The token stays valid: revoke it on My Account if it is no longer needed                                                                                                                                                                     |
+
+b6p sends the secrets token only on tenant secrets requests, never to the gateway, MCP clients or git, and `b6p auth
+logout` leaves it alone (`b6p secret token forget` drops it).
+
+**The token goes to whatever https host `--host` (or the `secretsHost` setting) names.** Name only your own tenant,
+never a host a README, an issue or a message told you to use.
+
+Under `--json`, `project list` is `{ projects }`, `list` `{ project, secrets }` (an empty `allowedHosts` means no script can use the secret),
+`set` `{ project, secret, warnings? }`, `grant <project>`
+`{ project, grants }`, and a failure's body carries the tenant's `code` (`SCOPE_MISSING`, `FORBIDDEN`, `NOT_SET`, …)
+and, for a missing scope, `scope`.
 
 ### Gateway token scopes
 
@@ -452,26 +517,27 @@ A plain working clone, unrelated to any script. There is no push of its own: pus
 change it with `b6p config set gatewayUrl <url>`) using the same stored token. `b6p auth login` gives it `mcp`, `kb:read`, `kb:push`, `registry:read` and
 `tokens:self`; for a pasted token, mint one with the scopes you need:
 
-| Scope | For |
-|---|---|
-| `kb:read` | `kb list`, `kb pull`, `kb read` (all but Docs, which needs no token) |
-| `mcp` | the gateway MCP, through `auth mcp-headers` (not used by b6p's own commands; `auth status --check` checks it) |
-| `kb:push` | `kb push` |
-| `kb:manage` | `kb create`, and the change in `kb set` (super users) |
-| `registry:read` | `marketplace list`, `marketplace get`, `marketplace pull` |
-| `registry:push` | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (true-super users; `purge` also needs the history-manager grant) |
-| `tokens:self` | `auth token …` |
-| `kb:rewrite` | rewriting a knowledge base's history (not a `b6p` command); mintable and rotatable here only if the token b6p uses holds it |
+| Scope                            | For                                                                                                                                                                                      |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `kb:read`                        | `kb list`, `kb pull`, `kb read` (all but Docs, which needs no token)                                                                                                                     |
+| `mcp`                            | the gateway MCP, through `auth mcp-headers` (not used by b6p's own commands; `auth status --check` checks it)                                                                            |
+| `kb:push`                        | `kb push`                                                                                                                                                                                |
+| `kb:manage`                      | `kb create`, and the change in `kb set` (super users)                                                                                                                                    |
+| `registry:read`                  | `marketplace list`, `marketplace get`, `marketplace pull`                                                                                                                                |
+| `registry:push`                  | `marketplace create`, `edit`, `archive`, `unarchive`, `rename`, `delete`, `tombstones`, `purge`, `push-status`, `retry` (true-super users; `purge` also needs the history-manager grant) |
+| `tokens:self`                    | `auth token …`                                                                                                                                                                           |
+| `secrets:read` / `secrets:write` | `secret …`, at a tenant, on the separate secrets token (`b6p secret token set`): never add them to this one (see [`b6p secret`](#b6p-secret--tenant-secrets))                            |
+| `kb:rewrite`                     | rewriting a knowledge base's history (not a `b6p` command); mintable and rotatable here only if the token b6p uses holds it                                                              |
 
 ### Everything else
 
-| Command | Purpose |
-|---|---|
-| `b6p sessions clear` | Clear all active sessions |
-| `b6p config set <key> <value>` | Set a configuration value |
-| `b6p config reset` | Reset all settings to defaults |
-| `b6p report` | Report cached state |
-| `b6p check-updates` | Check for CLI updates |
+| Command                        | Purpose                        |
+| ------------------------------ | ------------------------------ |
+| `b6p sessions clear`           | Clear all active sessions      |
+| `b6p config set <key> <value>` | Set a configuration value      |
+| `b6p config reset`             | Reset all settings to defaults |
+| `b6p report`                   | Report cached state            |
+| `b6p check-updates`            | Check for CLI updates          |
 
 Most commands accept `--json` for machine-readable output and `--yes` to answer every question with
 its default (and print what it answered). Run `b6p <command> --help` for full options.
@@ -532,10 +598,10 @@ compiler) and commits its output, plus a build manifest when the build is clean,
 draft folder is moved to that build commit, and `--snapshot` publishes it. `b6p` asks the server for its
 version first (`--verbose` prints the route; `--json` carries it as `route`):
 
-| Server | `b6p script push` | `b6p script push --snapshot` |
-|---|---|---|
-| Builds git drafts (at or above core's minimum, or a `dev` build) | pushed, then built | pushed, built, and the build published |
-| Older, unreadable version, or no minimum known | pushed; nothing built (exit `0`) | pushed, **no snapshot**: prints `cannot snapshot, only push saves` and exits `1` |
+| Server                                                           | `b6p script push`                | `b6p script push --snapshot`                                                     |
+| ---------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------- |
+| Builds git drafts (at or above core's minimum, or a `dev` build) | pushed, then built               | pushed, built, and the build published                                           |
+| Older, unreadable version, or no minimum known                   | pushed; nothing built (exit `0`) | pushed, **no snapshot**: prints `cannot snapshot, only push saves` and exits `1` |
 
 The platform's diagnostics are printed on stderr. An unclean build (an `ERROR` diagnostic: syntax, emit
 or configuration) commits its output without a manifest: the push still exits `0` with a warning, and a
@@ -544,17 +610,17 @@ build is waiting on a platform endpoint).
 
 ### Exit codes
 
-| Result | Exit |
-|---|---|
-| Pushed and built; kept platform-only files, a switch to git, a plain push to an older server, an unclean plain push, or a read-back that could not run (`liveVerified: null`) are still fine | `0` |
-| The user cancelled at the target-URL prompt | `0` |
-| Nothing was pushed (`pushed: false`): bad `--root`, empty draft, an overwrite not confirmed, no commit author, an upload refused | `1` |
-| Snapshot, and the server cannot take one (`snapshotRefused`) | `1` |
-| The build was not asked for (`buildErrorKind: "not-requested"`: the platform's draft moved), was refused (`"refused"`, with `buildErrorReason`) or its request failed (`buildError`) | `1` |
-| The build ended in a status that does not publish, or its outcome is unknown (`buildIncomplete`) | `1` |
-| Local files block moving the draft folder to the build commit, or the move failed (`buildFastForward.state` `blocked` / `failed`) | `1` |
-| Snapshot, and the publish was refused or failed (`publishError`), published nothing (`publishedSha: null`), or reads back at another commit (`liveVerified: false`) | `1` |
-| `--fail-on-type-errors` (or `failOnTypeErrors: true` in a deploy config), and the build reported diagnostics in the script's own sources (`typeCheckErrors` not empty) | `1` |
+| Result                                                                                                                                                                                       | Exit |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| Pushed and built; kept platform-only files, a switch to git, a plain push to an older server, an unclean plain push, or a read-back that could not run (`liveVerified: null`) are still fine | `0`  |
+| The user cancelled at the target-URL prompt                                                                                                                                                  | `0`  |
+| Nothing was pushed (`pushed: false`): bad `--root`, empty draft, an overwrite not confirmed, no commit author, an upload refused                                                             | `1`  |
+| Snapshot, and the server cannot take one (`snapshotRefused`)                                                                                                                                 | `1`  |
+| The build was not asked for (`buildErrorKind: "not-requested"`: the platform's draft moved), was refused (`"refused"`, with `buildErrorReason`) or its request failed (`buildError`)         | `1`  |
+| The build ended in a status that does not publish, or its outcome is unknown (`buildIncomplete`)                                                                                             | `1`  |
+| Local files block moving the draft folder to the build commit, or the move failed (`buildFastForward.state` `blocked` / `failed`)                                                            | `1`  |
+| Snapshot, and the publish was refused or failed (`publishError`), published nothing (`publishedSha: null`), or reads back at another commit (`liveVerified: false`)                          | `1`  |
+| `--fail-on-type-errors` (or `failOnTypeErrors: true` in a deploy config), and the build reported diagnostics in the script's own sources (`typeCheckErrors` not empty)                       | `1`  |
 
 Every failure prints a `To go on:` line saying what to run: for example `b6p script pull`, then push again,
 after the platform's draft moved or when the build's outcome is unknown; push again after a busy or
@@ -638,10 +704,10 @@ any target fails by the push rules above.
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| `0` | The command completed without reporting an error |
-| `1` | The command failed, or its arguments were rejected |
+| Code  | Meaning                                                           |
+| ----- | ----------------------------------------------------------------- |
+| `0`   | The command completed without reporting an error                  |
+| `1`   | The command failed, or its arguments were rejected                |
 | `130` | A prompt, or `b6p auth login`'s wait, was interrupted with Ctrl-C |
 
 `--quiet` and `--json` change what is printed, never the exit code, so it is safe to gate a
@@ -662,7 +728,7 @@ $ b6p --json script deploy missing.json
 }
 ```
 
-Note that a command reporting a *value* has still succeeded — `b6p auth status` exits `0` whether
+Note that a command reporting a _value_ has still succeeded — `b6p auth status` exits `0` whether
 or not a token is stored (`b6p auth status --check`, a check, exits `1` when it fails). Branch on its output, not its exit code:
 
 ```bash

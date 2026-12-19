@@ -5,6 +5,7 @@ import { registerSiteCommands } from "./site";
 import { registerAuthCommands } from "./auth";
 import { registerKbCommands } from "./kb";
 import { registerMarketplaceCommands } from "./marketplace";
+import { registerSecretCommands } from "./secret";
 import { registerSessionCommands } from "./sessions";
 import { registerConfigCommands } from "./config";
 import { registerDiagnosticCommands } from "./diagnostics";
@@ -30,6 +31,7 @@ export function registerCommands(program: Command): void {
   registerAuthCommands(program);
   registerKbCommands(program);
   registerMarketplaceCommands(program);
+  registerSecretCommands(program);
   registerSessionCommands(program);
   registerConfigCommands(program);
   registerDiagnosticCommands(program);

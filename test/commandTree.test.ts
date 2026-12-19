@@ -66,6 +66,7 @@ test("the advertised top level is exactly the documented set", () => {
     "auth",
     "kb",
     "marketplace",
+    "secret",
     "sessions",
     "config",
     "report",

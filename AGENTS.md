@@ -11,7 +11,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
 ## Hard constraints
 
 - **The command tree is noun-first: `b6p <subsystem> <verb>`.** The top level is a namespace of platform
-  subsystems (`script`, `component`, `auth`, `kb`, `marketplace`, `sessions`, `config`), each owning its verbs. **Never add a top-level
+  subsystems (`script`, `component`, `site`, `auth`, `kb`, `marketplace`, `secret`, `sessions`, `config`), each owning its verbs. **Never add a top-level
   verb for platform work** (`b6p push` re-creates the collision the noun-first tree removed); `report`
   and `check-updates` are the two grandfathered exceptions, since they act on this installation. Add a
   command by writing `src/commands/<noun>.ts` exporting `register<Noun>Commands(program)` and adding one
@@ -177,6 +177,41 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   came from (`readSourceLine`). Routes, page rules, the clone checks and "a 404 is final" are core's
   (`core.gateway.kb.readPage`); the CLI only picks the default clone (`~/.bluestep/<name>` when it exists) and words
   `GatewayKbPageError` in [src/gatewayErrors.ts](src/gatewayErrors.ts).
+- **`b6p secret` ([src/commands/secret.ts](src/commands/secret.ts)) only words what core's `core.secrets` answers**, and
+  never lets a value out except where asked. Rules that are easy to break:
+  - A value enters only through stdin or `readHiddenLine` (`set`), and leaves only through `get`'s stdout (a field
+    under `--json`; to a terminal only with `--reveal`, refused before any read otherwise, per ruling 2026-12-16) and
+    `run`'s child environment. Never in argv, a log line, an error, a `--json` error body or stderr. `set` captures any extra operand, a hidden `--value` and unknown options
+    (`allowUnknownOption`) so it can refuse them **without quoting them**: commander's own excess-argument and
+    unknown-option errors echo what was typed.
+  - The tenant is `--host`, else the `secretsHost` setting; core checks the origin before the token is sent. Every verb
+    runs through `runSecrets`, which words `Err.Secrets*` in [src/secretErrors.ts](src/secretErrors.ts) (the "how"
+    lives only there; a new core secrets error needs a branch and a test) and renews the sign-in first
+    (`withCoreRenewing`). Names reach output only through `redactTokenShapes`.
+  - `run` ([src/secretRun.ts](src/secretRun.ts)): the command is what follows the raw `--` (`splitRunArgs`, since
+    commander drops it); every name is checked as an environment variable name, and for clashes, before any value is
+    read (no renaming); no shell; stdio through `SecretMasker` (exact bytes, across chunks, longest value wins, a
+    possible prefix held back); exit code `exitCodeOf` the child's; signals per `signalPlan`: SIGTERM/SIGHUP forwarded, SIGINT forwarded only when b6p is not in its terminal's foreground group (there the child already has it; b6p only keeps a listener so it stays alive). It prevents accidents, not
+    intent: say so wherever it is described.
+  - `run` refuses, before reading any value, a name `envNameRefusal` refuses (the shared denylist, kept identical to
+    web's and pinned by a test, or a variable already set in b6p's environment) and lists the names it passes on stderr. Ctrl-C forwarding
+    is decided by `terminalDeliversSigint` (b6p in its terminal's foreground group, from `ps` by absolute path; never
+    from stdin alone).
+  - `set`'s terminal prompt is `readHiddenLine` ([src/hiddenInput.ts](src/hiddenInput.ts)), not `CliPrompt`: it echoes
+    nothing, refuses a multi-line paste whole and drains the rest of it, so no line is left for the shell.
+  - Text from the tenant is printed through `shown` ([src/secretText.ts](src/secretText.ts): token shapes redacted,
+    every control character dropped); a refusal's text is scrubbed of the value just sent (`withoutValues`).
+  - No help or error may tell users to add `secrets:*` to b6p's everyday token (ruling 2026-12-16): secrets use a
+    separate, secrets-only token, core's (`core.secrets.setToken` / `tokenStatus` / `forgetToken`), managed by
+    `b6p secret token set | status | forget`. `set` reads it as `secret set` reads a value (stdin, or
+    `readHiddenLine`; argv, a hidden `--token`/`--value` and unknown options refused unquoted); `status` never prints
+    it. The CLI never reads either token itself.
+  - `set` with `--readable`/`--no-readable`/`--allowed-host`/`--clear-allowed-hosts` runs as operation `set-settings`: those
+    need project `admin` (ruling 2026-12-16), and its FORBIDDEN text says so.
+  - An empty allowed-hosts list means **no script can use the secret** (by reference or by value; web #2213, ruling
+    2026-12-18), never "any host": every display says so, `set` warns (stderr; `warnings` under `--json`) when it
+    leaves one empty, and the old `--any-host` is refused by name, never mapped onto `--clear-allowed-hosts`.
+  - `rm` goes through `confirmByTyping` with `--confirm-delete` (`--yes` alone never deletes).
 - **A deploy config with an unknown key is refused by name** before anything is pushed
   (`deployConfigKeyProblem` in [src/deployRun.ts](src/deployRun.ts)), at the top level and in each
   target. Adding a config key means adding it to `DEPLOY_CONFIG_KEYS` / `DEPLOY_TARGET_KEYS`.
