@@ -367,7 +367,8 @@ test("runSetupGit in a terminal: Enter is the default and means no; typing yes r
   assert.equal(no.calls.length, 1);
   const yes = await runHeld({ tty: true, typed: "yes\n" });
   assert.deepEqual(yes.calls, [{ cwd: process.cwd() }, { cwd: process.cwd(), replaceSiteHelpers: true }]);
-  // The answers taken are the same as before the prompt was reworded: whole words only.
+  // This input is not a terminal to CliPrompt (a PassThrough), so only whole words count: short answers are for a
+  // person typing (test/CliPrompt.test.ts).
   const y = await runHeld({ tty: true, typed: "y\n" });
   assert.equal(y.calls.length, 1);
   assert.match(y.shown, /"y" is not one of the answers \(No, Yes\), so none was chosen\./);

@@ -128,7 +128,7 @@ test("on a terminal, already signed in: asks first, and No (the default) keeps t
   run.child.stdin.end();
   const r = await run.done;
   assert.equal(r.code, 0, r.output);
-  assert.match(r.output, /\[No\] \/ Yes/);
+  assert.match(r.output, /Sign in again\? .* \[y\/N\]: /);
   assert.match(r.output, /Kept the current sign-in\./);
   assert.equal(gateway.deviceLogins.length, started, "no new sign-in was started");
 });

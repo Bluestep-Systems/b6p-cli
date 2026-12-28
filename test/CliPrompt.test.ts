@@ -270,6 +270,84 @@ describe("CliPrompt confirmations: --yes shows what it answered", () => {
     assert.match(rec.text(), /"Overwrite" is not one of the answers \(Cancel, Overwrite all\), so none was chosen\./);
   });
 
+  // ClickUp 1k5g91bye0f. A person at a terminal had to type the whole answer ("Switch to git").
+  describe("short answers typed at a terminal", () => {
+    /** Ask one question on a terminal, type one line, and return the answer taken and what was shown. */
+    async function typed(
+      line: string,
+      options: string[],
+      opts: { destructive?: boolean; safeOption?: string } = {}
+    ): Promise<{ answer: string | undefined; shown: string }> {
+      const input = Object.assign(new PassThrough(), { isTTY: true });
+      const rec = recordingOutput();
+      const prompt = new CliPrompt({ input, output: rec.output });
+      const asked = prompt.confirm("Switch it to git?", options, opts);
+      input.write(line + "\n");
+      return { answer: await withTimeout(asked, "confirm"), shown: rec.text() };
+    }
+    const SWITCH = ["Cancel", "Switch to git"];
+    const safe = { destructive: true, safeOption: "Cancel" };
+
+    it("takes y, yes, n and no on a two-answer question, and shows which is the default", async () => {
+      const y = await typed("y", SWITCH, safe);
+      assert.strictEqual(y.answer, "Switch to git");
+      assert.match(y.shown, /Switch it to git\? \[y\/N\]: /);
+      assert.doesNotMatch(y.shown, /\[Cancel\]/, "the answers are not listed");
+      assert.strictEqual((await typed("YES", SWITCH, safe)).answer, "Switch to git");
+      assert.strictEqual((await typed("n", SWITCH, safe)).answer, "Cancel");
+      assert.strictEqual((await typed("no", SWITCH, safe)).answer, "Cancel");
+      assert.strictEqual((await typed("", SWITCH, safe)).answer, "Cancel", "Enter still takes the safe answer");
+      assert.strictEqual((await typed("Switch to git", SWITCH, safe)).answer, "Switch to git", "the full text works");
+    });
+
+    it("shows the default in capitals, whichever answer it is", async () => {
+      const no = await typed("y", ["No", "Yes"], { destructive: true, safeOption: "No" });
+      assert.strictEqual(no.answer, "Yes");
+      assert.match(no.shown, /Switch it to git\? \[y\/N\]: /);
+      const yes = await typed("", ["Yes", "No"]);
+      assert.strictEqual(yes.answer, "Yes");
+      assert.match(yes.shown, /Switch it to git\? \[Y\/n\]: /);
+    });
+
+    it("knows the no of a pair by its wording when no safe option is named", async () => {
+      assert.strictEqual((await typed("y", ["Overwrite", "Cancel"])).answer, "Overwrite");
+      assert.strictEqual((await typed("n", ["Overwrite", "Cancel"])).answer, "Cancel");
+    });
+
+    it("takes the start of an answer when only one answer starts that way", async () => {
+      assert.strictEqual((await typed("s", SWITCH, safe)).answer, "Switch to git");
+      assert.strictEqual((await typed("b", ["Keep", "Replace", "Back up"])).answer, "Back up");
+      // No yes/no on a pair with no "No" or "Cancel" and no safe option, or on three answers.
+      const pair = await typed("y", ["Keep", "Replace"]);
+      assert.strictEqual(pair.answer, undefined);
+      assert.match(pair.shown, /Switch it to git\?\n\[Keep\] \/ Replace: /);
+      assert.strictEqual((await typed("y", ["Keep", "Replace", "Back up"])).answer, undefined);
+    });
+
+    it("chooses nothing, and says why, when the start fits more than one answer", async () => {
+      const r = await typed("c", ["Cancel", "Create a token that never expires"], safe);
+      assert.strictEqual(r.answer, undefined);
+      assert.match(
+        r.shown,
+        /"c" matches more than one answer \(Cancel, Create a token that never expires\), so none was chosen\./
+      );
+    });
+  });
+
+  it("takes only the full text from a piped answer: no y, no start of an answer", async () => {
+    for (const line of ["y", "Overwrite", "o"]) {
+      const rec = recordingOutput();
+      const prompt = new CliPrompt({ input: makeInput([line]), output: rec.output });
+      const answer = await withTimeout(
+        prompt.confirm(overwrite, ["Cancel", "Overwrite all"], { destructive: true, safeOption: "Cancel" }),
+        "confirm"
+      );
+      assert.strictEqual(answer, undefined, line);
+      assert.match(rec.text(), /\[Cancel\] \/ Overwrite all: /, "a piped question is worded as before");
+      assert.doesNotMatch(rec.text(), /y\/N/);
+    }
+  });
+
   it("notice and warn reach the output under --json; info does not", () => {
     // Core's liveVerified: null and kept-files messages are warnings; the CLI's next-step lines are
     // notices. Both must reach a --json caller on stderr.

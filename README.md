@@ -562,6 +562,10 @@ using the path the question listed:
 b6p --yes script push --file <path> --snapshot --overwrite scripts/app.ts --overwrite README.md
 ```
 
+At a terminal a question with two answers ends in `[y/N]` and takes `y` or `n`; the capital is what
+Enter takes. A question with more answers lists them, and takes the first letters of one when no other
+answer starts the same way. A piped answer must be the full text (`Overwrite all`, `Yes`).
+
 Question 2 has no flag: run without `--yes` and answer `Yes`. Answers can be piped, one line per
 question, in order (`printf 'Overwrite all\nYes\n' | b6p script push --file <path>`, or `< answers.txt`;
 in PowerShell, `'Overwrite all', 'Yes' | b6p script push --file <path>`). The commands the CLI prints are

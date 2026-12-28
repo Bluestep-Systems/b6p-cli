@@ -62,7 +62,8 @@ Questions a push can ask (both default to the safe answer, which --yes and an em
      them. No keeps them (exit 0).
   --overwrite <path> answers question 1 for that file up front; repeat it per file, with the path
   as the question lists it (e.g. scripts/app.ts). Question 2 has no flag: run without --yes and
-  answer Yes. Answers can be piped, one line per question, in order:
+  answer Yes. At a terminal y or n is enough; a piped answer must be the full text. Answers can be
+  piped, one line per question, in order:
     printf 'Overwrite all\\nYes\\n' | b6p script push --file <path>
     'Overwrite all', 'Yes' | b6p script push --file <path>        (PowerShell)
 
