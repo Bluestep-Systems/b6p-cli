@@ -267,9 +267,18 @@ case and this repo does not.
   reference the task as `(CU-<taskid>)`. AI-authored commits carry their `Co-Authored-By` trailer.
 - **PRs** target `master` and must pass CI; address automated review rounds as follow-up commits on
   the same branch.
-- **Feedback-pipeline lifecycle**: when a fix has actually shipped, comment on the reporting ClickUp
-  task and move it to **"check on 20"**. **Never close tasks directly** — a pass closes via the
-  resolution-note email flow, a fail returns on the "rejected fix" lane with the failing check cited.
+- **Feedback-pipeline lifecycle**: once a fix has shipped (see below) and you have checked it against
+  the published release of the consumer the reporter uses (b6p-cli or the VS Code extension), prepare the
+  close of the reporting ClickUp task: a task comment with the versions, PRs and what you verified (and
+  what you could not), and the `resolution-note` for the reporter (plain words: what was wrong, what
+  changed, which version has it, how to get it — no paths, ids or hashes). **Show the user both and wait
+  for their OK before you write anything to ClickUp**: the close webhook emails the note verbatim, and
+  closing again sends nothing, so a wrong note cannot be corrected. Then, in this order: post the comment;
+  set `resolution` to `shipped` and the note; only then set the status to `Closed`; close the linked
+  GitHub issue as completed, with a short comment naming the version. If another repo still owes part of
+  the task, only comment on your part and leave it open. **Don't use "check on 20"** — that status is only
+  for platform (`web`) fixes waiting to be checked on namespace 20. A fix that fails its check goes to
+  "rejected fix" with the failing check cited.
 - **"Shipped" means the consumer release is published** (npm publish on a version tag, binaries on
   the GitHub Release) — a fix in core reaches users only when this CLI or the extension releases with
   the bumped core, not when a PR merges upstream.
