@@ -63,7 +63,7 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
     repo answers. `insteadOf`, `include`, `GIT_DIR` are not applied.
   - A URL's user name and password are dropped before anything else sees it (`withoutCredentials`): a
     clone's origin often carries a token, and the user never typed that URL.
-  - A printed command goes through `componentCommand`: quoted per `ShellDialect`, and without the URL when it
+  - A printed command goes through `componentCommand`, or `lookupCommand` for the `list` lookup: quoted per `ShellDialect`, and without the URL when it
     came from the clone.
   - Exit `1` through `ctx.fail`: a `FAILED` build, a wait that ran out, a publish that did not come back as
     published, a refused URL. Exit `0`: "never built", a `FAILED` build read by `status`, a queued build.

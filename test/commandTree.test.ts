@@ -99,6 +99,36 @@ test("component owns create, list, update, build, status and publish; a verb on 
   assert.deepEqual(flags("publish"), []);
 });
 
+test("component create and update: every --use-case is kept, in order, and the texts arrive as typed", async () => {
+  const texts = ["--display-name", "Task Board", "--summary", "s", "--description", "d"];
+  const useCases = ["--use-case", "one", "--use-case", "two", "--use-case", "three"];
+  const expected = { displayName: "Task Board", summary: "s", description: "d", useCase: ["one", "two", "three"] };
+  for (const [verb, args, more] of [
+    ["create", ["task-board", "--host", "https://host.invalid"], { host: "https://host.invalid" }],
+    ["update", ["https://host.invalid/git/component/task-board.git"], {}],
+  ] as const) {
+    const root = program();
+    let seen: { arg: unknown; opts: unknown } | undefined;
+    child(child(root, "component"), verb).action((arg: unknown, opts: unknown) => {
+      seen = { arg, opts };
+    });
+    await root.parseAsync(["component", verb, ...args, ...texts, ...useCases], { from: "user" });
+    assert.deepEqual(seen, { arg: args[0], opts: { ...expected, ...more } }, verb);
+  }
+});
+
+test("component create, list and update refuse a bad command line before any session", async () => {
+  const run = (...args: string[]): Promise<unknown> => program().parseAsync(["component", ...args], { from: "user" });
+  const create = (summary: string, host = "https://host.invalid"): Promise<unknown> =>
+    run("create", "task-board", "--host", host, "--display-name", "T", "--summary", summary, "--description", "d", "--use-case", "u");
+  const url = "https://host.invalid/git/component/task-board.git";
+  await assert.rejects(create(" "), /--summary is empty/);
+  await assert.rejects(create("s", "http://host.invalid"), /--host must be/);
+  await assert.rejects(run("list", "x", "--host", "host.invalid"), /--host must be/);
+  await assert.rejects(run("update", url), /Nothing to change/);
+  await assert.rejects(run("update", url, "--use-case", "one", "--use-case", ""), /--use-case is empty/);
+});
+
 test("site owns deploy and status; deploy takes an optional repo URL and --site/--host/--no-wait", () => {
   const site = child(program(), "site");
   assert.deepEqual(
