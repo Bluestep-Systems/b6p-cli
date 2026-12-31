@@ -2,7 +2,7 @@
 // first and counts what core reported.
 import { describe, it } from "node:test";
 import assert from "node:assert";
-import { bsjsGit, type DeployTargetResult } from "@bluestep-systems/b6p-core";
+import { bsjsGit, Err, type DeployTargetResult } from "@bluestep-systems/b6p-core";
 import {
   deployConfigKeyProblem,
   deployFailsOnTypeErrors,
@@ -100,6 +100,13 @@ describe("describeDeploy", () => {
     assert.strictEqual(out.exitCode, 1);
     assert.match(out.errors[0], /^https:\/\/b\/: .*core\.autocrlf to input/);
     assert.match(out.errors[0], /--unset-all core\.autocrlf/);
+  });
+
+  it("a target the account may not see gets the same what-to-check text as script push", () => {
+    const error = new Err.ScriptNotVisibleError("script 654015___1");
+    const out = describeDeploy([OK, { ...OK, target: "https://b/", pushed: false, error }]);
+    assert.strictEqual(out.exitCode, 1);
+    assert.match(out.errors[0], /^https:\/\/b\/: .*654015___1.*b6p auth status --check/s);
   });
 
   it("is 1 when a target's publish failed, though its draft was pushed", () => {

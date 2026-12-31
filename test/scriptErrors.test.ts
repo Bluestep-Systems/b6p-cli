@@ -10,14 +10,15 @@ describe("describeScriptError", () => {
     const text = describeScriptError(new Err.ScriptNotVisibleError("script 654015___1")) ?? "";
     assert.match(text, /654015___1/);
     assert.match(text, /may not have permission/);
-    assert.match(text, /b6p auth status/);
+    assert.match(text, /b6p auth status --check/);
     assert.match(text, /b6p auth set/);
   });
 
-  it("BlueHqHelperEndpointError: keeps BlueHQ's words and says a full URL needs no lookup", () => {
-    const text = describeScriptError(new Err.BlueHqHelperEndpointError("BlueHQ answered 406: returned 0 matches")) ?? "";
+  it("BlueHqHelperEndpointError: keeps BlueHQ's words and says how to pull once by URL so the site is known", () => {
+    const text =
+      describeScriptError(new Err.BlueHqHelperEndpointError("BlueHQ answered 406: returned 0 matches")) ?? "";
     assert.match(text, /returned 0 matches/);
-    assert.match(text, /full URL/);
+    assert.match(text, /b6p script pull https:\/\/<site>\/files\/<id>\/ --workspace/);
   });
 
   it("ignores every other error, core's other lookup errors included", () => {

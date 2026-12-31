@@ -12,16 +12,17 @@ export function describeScriptError(e: unknown): string | undefined {
   if (e instanceof Err.ScriptNotVisibleError) {
     return (
       `${e.message}\n` +
-      "Check the account first: b6p auth status shows the stored token, and b6p auth login (or b6p auth set) " +
-      "changes it. Then check that the address is the script's own, on its own site, and that the script's " +
+      "Check the account first: b6p auth status --check asks whether the stored token is live, and " +
+      "b6p auth login (or b6p auth set) changes it. Then check that the address is the script's own, on its own site, and that the script's " +
       "permissions let the account view it."
     );
   }
   if (e instanceof Err.BlueHqHelperEndpointError) {
     return (
       `${e.message}\n` +
-      "Give the script's full URL instead of a local file (https://<site>/files/<id>/): b6p then uses the site it " +
-      "names and does not ask BlueHQ. An organization BlueHQ does not know has to be registered there by BlueStep."
+      "Pull the script once by its full URL, into the folder that holds the organization's U###### folder: " +
+      "b6p script pull https://<site>/files/<id>/ --workspace <folder>. b6p keeps the site that URL names, so run " +
+      "this command again afterwards. An organization BlueHQ does not know has to be registered there by BlueStep."
     );
   }
   return undefined;

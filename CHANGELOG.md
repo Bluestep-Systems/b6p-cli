@@ -20,6 +20,8 @@ Needs the b6p-core release that carries `GitServiceMissingError` and `Err.Script
   does not know can be pulled. When a lookup is needed and fails, BlueHQ's own message is shown.
 - **On a site with no git service, a script still on WebDAV is refused before the switch to git is offered** (#49), with
   or without `--enable-git`. The message says what to do; nothing is changed.
+- **`b6p --json script pull` that git stops prints `{ error, errors }`**, not `{ "cancelled": true }`: nobody cancelled
+  anything, and the reason was only on stderr.
 
 ## [1.17.0] — 2026-12-18
 
