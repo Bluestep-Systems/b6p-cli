@@ -105,7 +105,11 @@ for (const flags of [["--enable-git"], []]) {
   });
 }
 
-const errorOf = (run: Run): string => (JSON.parse(run.stdout) as { error?: string }).error ?? "";
+/** What --json says went wrong: a push has one shape for every outcome, the other commands print the message. */
+const errorOf = (run: Run): string => {
+  const { error } = JSON.parse(run.stdout) as { error?: string | { howTo: string | null } };
+  return (typeof error === "string" ? error : error?.howTo) ?? "";
+};
 
 test("script pull takes a git clone URL, or an id with --host; an id alone is refused with both ways", async () => {
   // Getting as far as the site's missing git service means the script was found.
@@ -140,6 +144,15 @@ test("script push, audit and setup find the script from a clone made with git al
     assert.equal(body.pushed, false);
     assert.match(body.error.message, /no git service/, push.stderr);
   }
+  // --host would be read by nobody there: the script is the clone's, on the clone's site.
+  for (const args of [
+    ["push", "--root", clone, "--snapshot", ...author],
+    ["pull", "--file", clone],
+  ]) {
+    const run = await b6p(["--json", "script", ...args, "--host", "https://other.example.test"]);
+    assert.equal(run.code, 1);
+    assert.match(errorOf(run), /no id was given/, args.join(" "));
+  }
   const setup = await b6p(["--json", "script", "setup", "--file", clone]);
   assert.match(setup.stdout, new RegExp(`${site}shared/.*_id=${SCRIPT_ID}`));
 
@@ -161,6 +174,11 @@ test("a path in no script's folder: push, pull and audit exit 1 with what is exp
     const run = await b6p(["--json", "script", ...args, ...(args[0] === "push" ? ["--author", "A <a@b.test>"] : [])]);
     assert.equal(run.code, 1, args.join(" "));
     assert.match(errorOf(run), /U######\/<script>\/draft/, args.join(" "));
+    if (args[0] === "push") {
+      const body = JSON.parse(run.stdout) as { pushed: boolean; error: { kind: string } };
+      assert.equal(body.pushed, false);
+      assert.equal(body.error.kind, "SCRIPT_NOT_FOUND");
+    }
     assert.doesNotMatch(run.stderr, /Paste/);
   }
 });

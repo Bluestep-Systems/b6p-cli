@@ -66,9 +66,12 @@ export function describeGitError(e: unknown): string | undefined {
   if (e instanceof GitLineEndingsError) {
     return (
       `${e.message}\n` +
-      "Clone it again without the conversion: git clone -c core.autocrlf=false -b draft <the clone's URL> <new folder>. " +
-      "If you had edits, copy them into the new clone, then run the command there. Or let b6p clone it: " +
-      "b6p script pull <the clone's URL>."
+      "Clone it again without the conversion, outside this folder: " +
+      "git clone -c core.autocrlf=false -b draft <the clone's URL> <new folder>  (or b6p script pull <the clone's URL> " +
+      "--workspace <another folder>).\n" +
+      "To take your edits along, do not copy the files: they have the converted line endings. Run " +
+      "git diff HEAD --binary --output=<full path>/edits.patch  here, and  git apply <full path>/edits.patch  in the " +
+      "new clone. Save files git does not know yet with LF line endings before you copy them."
     );
   }
   if (e instanceof GitSymlinkError) {

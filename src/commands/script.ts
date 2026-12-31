@@ -17,6 +17,7 @@ import {
   SWITCHED_TO_GIT_NOTICE,
   toPushJson,
 } from "../pushOutcome";
+import { HostWithoutScriptError } from "../scriptErrors";
 import { describeGitError } from "../gitErrors";
 import { pushFailureOf } from "../pushFailure";
 import { deployFailsOnTypeErrors, deploySnapshots, describeDeploy, planDeploy, removeTempDir } from "../deployRun";
@@ -100,7 +101,7 @@ Exit codes:
     liveVerified, liveMismatches, keptPlatformOnly, declinedOverwrites, error }
   error is null on success, else { kind, message, howTo }: the same verdict as the exit code, and
   the words printed on stderr. A declined overwrite prints pushed: false with the files in
-  declinedOverwrites; a cancelled target-URL prompt prints { cancelled: true }. Questions, warnings
+  declinedOverwrites; no answer at the target-URL prompt prints { cancelled: true } and exits 1. Questions, warnings
   and next steps go to stderr.
 `;
 
@@ -146,6 +147,9 @@ const addPush: Registrar = (parent, globals, hidden) =>
           const args = canonicalPushArgs(process.argv.slice(2));
           const dialect = detectShellDialect();
           try {
+            if (opts.host !== undefined && targetUrl === undefined) {
+              throw new HostWithoutScriptError();
+            }
             const author = await chosenAuthor(core, opts.author);
             const result =
               opts.file || targetUrl === undefined
@@ -168,7 +172,7 @@ const addPush: Registrar = (parent, globals, hidden) =>
                     enableGit: opts.enableGit,
                   });
             if (result === null) {
-              // Cancelled at the target-URL prompt, which is not a failure.
+              // No address was given at the target-URL prompt: core has reported it, so the exit code is 1.
               emitJson({ cancelled: true });
               return;
             }
@@ -264,13 +268,16 @@ const addPull: Registrar = (parent, globals, hidden) =>
       ) => {
         await withCoreRenewing(globals(), async (ctx) => {
           const { core, prompt, spinner, emitJson, fail } = ctx;
-          // With no address: the script --file or the cwd belongs to. A cwd in no script's folder is where a first
-          // pull goes, so its address is asked for.
+          // With no address: the script --file or the cwd belongs to. A cwd no script is known for is where a first
+          // pull goes, so its address is asked for (and --host is for an id typed there).
           let result;
           try {
             const filePath = resolve(opts.file ?? ".");
             const own = formulaUrl ? null : await core.script.workspaceOf(filePath);
             if (!formulaUrl && (opts.file || own !== null)) {
+              if (opts.host !== undefined) {
+                throw new HostWithoutScriptError();
+              }
               result = await core.script.pullCurrent({
                 filePath,
                 workspacePath: resolve(opts.workspace ?? own ?? "."),

@@ -616,7 +616,7 @@ build is waiting on a platform endpoint).
 | Result                                                                                                                                                                                       | Exit |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | Pushed and built; kept platform-only files, a switch to git, a plain push to an older server, an unclean plain push, or a read-back that could not run (`liveVerified: null`) are still fine | `0`  |
-| The user cancelled at the target-URL prompt                                                                                                                                                  | `0`  |
+| No address was given at the target-URL prompt                                                                                                                                                | `1`  |
 | Nothing was pushed (`pushed: false`): bad `--root`, empty draft, an overwrite not confirmed, no commit author, an upload refused                                                             | `1`  |
 | Snapshot, and the server cannot take one (`snapshotRefused`)                                                                                                                                 | `1`  |
 | The build was not asked for (`buildErrorKind: "not-requested"`: the platform's draft moved), was refused (`"refused"`, with `buildErrorReason`) or its request failed (`buildError`)         | `1`  |
@@ -680,9 +680,9 @@ plus `declinedOverwrites` and `error`.
   code. `kind` is one of `NOTHING_PUSHED`, `SNAPSHOT_REFUSED`, `BUILD_NOT_REQUESTED`, `BUILD_REFUSED`, `BUILD_REQUEST_FAILED`,
   `BUILD_OUTCOME_UNKNOWN`, `BUILD_INCOMPLETE`, `BUILD_BLOCKED`, `BUILD_TAKE_IN_FAILED`, `PUBLISH_REFUSED`,
   `PUBLISH_FAILED`, `NOT_PUBLISHED`, `LIVE_MISMATCH`, `TYPE_ERRORS`, `OVERWRITE_DECLINED`, `NO_AUTHOR`,
-  `AUTHOR_INVALID`, `GIT_REFUSED`.
-- A declined overwrite prints `pushed: false` with the files in `declinedOverwrites`; a cancelled target-URL
-  prompt prints `{ "cancelled": true }`. Questions, warnings and next steps go to stderr.
+  `AUTHOR_INVALID`, `GIT_REFUSED`, `SCRIPT_NOT_FOUND`.
+- A declined overwrite prints `pushed: false` with the files in `declinedOverwrites`; no answer at the target-URL
+  prompt prints `{ "cancelled": true }` and exits `1`. Questions, warnings and next steps go to stderr.
 
 ### Deploy
 
@@ -824,15 +824,17 @@ https://<org>.bluestep.net/git/<id>                its git clone URL (the platfo
 <id>  with  --host https://<org>.bluestep.net      its id, such as 530024___12
 ```
 
-Without one, or with `--file` or `--root`, the script is the one the local path belongs to: the git clone the path is in
-says which script and which site, so nothing has to be typed again.
+Without one, the script is the one the local path (`--file`, `--root` or the current folder) belongs to: the git clone the
+path is in says which script and which site, so nothing has to be typed again. `--host` goes with an id only. When both a
+script and a path are given, `push <script> --root <folder>` pushes that folder to the script named, `push` with `--file`
+goes by the file, and `pull` goes by the script named.
 
 ## Folders
 
 A script works in any folder. Move or rename its folder as you like (`<U######> - <org>/<feature>/<script>/`, say): its
 git clone, in `draft/`, still says which script it is. A clone made with git alone (`git clone -b draft <git clone URL>`)
-works too, where it is; it has no `declarations/`, which `script pull` brings. On Windows, clone with
-`-c core.autocrlf=false`: b6p refuses a clone whose line endings git converted.
+works too, where it is, and nothing is written beside it; it has no `declarations/`, which `script pull <script>` brings. On
+Windows, clone with `-c core.autocrlf=false`: b6p refuses a clone whose line endings git converted.
 
 A script pulled before b6p used git has no clone yet. It is found by its `<U######>/<script name>/` folder until its first
 pull or push, so move it after that.

@@ -3,12 +3,31 @@
 import { Err } from "@bluestep-systems/b6p-core";
 
 /**
+ * `--host` given where nothing would read it: the script is the one the local path belongs to, on its own site. Going on
+ * would work on another site than the one the user named.
+ * @lastreviewed null
+ */
+export class HostWithoutScriptError extends Error {
+  constructor() {
+    super("--host says which site a script's id is on, and no id was given");
+    this.name = "HostWithoutScriptError";
+  }
+}
+
+/**
  * Text for stderr when `e` is one of core's failures to find a script or its site, or `undefined` for any other error.
  * Core says what happened; what to check is added here.
  * @param e Anything a script command threw
  * @lastreviewed null
  */
 export function describeScriptError(e: unknown): string | undefined {
+  if (e instanceof HostWithoutScriptError) {
+    return (
+      `${e.message}. Nothing was done.\n` +
+      "Give the script's id with it, or leave --host out to work on the script the local folder belongs to, on that " +
+      "script's own site."
+    );
+  }
   if (e instanceof Err.ScriptNotVisibleError) {
     return (
       `${e.message}\n` +
@@ -42,8 +61,9 @@ export function describeScriptError(e: unknown): string | undefined {
   if (e instanceof Err.ScriptMismatchError) {
     return (
       `${e.message}.\n` +
-      "The folder was replaced or copied since the pull. Move it out of the U###### folder to work on the script it " +
-      `is a clone of (${e.cloned}), or delete it and pull ${e.recorded} again.`
+      "Nothing was sent. To work on the script the clone is of, move its folder out of the U###### folder. To get back " +
+      "the script the folder is for, move this one away and pull that script by its URL: " +
+      "b6p script pull <its URL> --workspace <folder that holds the U###### folder>."
     );
   }
   return undefined;

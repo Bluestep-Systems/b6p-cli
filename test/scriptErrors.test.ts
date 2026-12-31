@@ -22,9 +22,15 @@ describe("describeScriptError", () => {
   });
 
   it("ScriptMismatchError: names both scripts and how to go on with either", () => {
-    const text = describeScriptError(new Err.ScriptMismatchError("/w/draft", "654015___1", "654015___2")) ?? "";
-    assert.match(text, /clone in \/w\/draft is of script 654015___1, but script 654015___2/);
-    assert.match(text, /Move it out.*654015___1.*pull 654015___2 again/s);
+    const text =
+      describeScriptError(
+        new Err.ScriptMismatchError("/w/draft", "https://a.example.test/git/654015___1", "script 654015___2 of U100001")
+      ) ?? "";
+    assert.match(
+      text,
+      /clone in \/w\/draft is of https:\/\/a\.example\.test\/git\/654015___1, but the folder is for script 654015___2/
+    );
+    assert.match(text, /move its folder out.*pull that script by its URL/s);
   });
 
   it("ignores every other error, core's other lookup errors included", () => {
