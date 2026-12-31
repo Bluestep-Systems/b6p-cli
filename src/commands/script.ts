@@ -270,7 +270,7 @@ const addPull: Registrar = (parent, globals, hidden) =>
             if ((e as { switchedToGit?: unknown }).switchedToGit === true) {
               prompt.notice(SWITCHED_TO_GIT_NOTICE);
             }
-            emitJson({ cancelled: true });
+            // Under --json, withCore writes the reported failure.
             return;
           }
           if (result?.switchedToGit) {

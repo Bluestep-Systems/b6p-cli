@@ -2,6 +2,7 @@
 
 import {
   bsjsGit,
+  GitServiceMissingError,
   GitStagedChangesError,
   GitSwitchDeclinedError,
   GitSymlinkError,
@@ -26,6 +27,14 @@ export function describeGitError(e: unknown): string | undefined {
       "Switching is one-way: afterwards the script's draft and snapshot refuse WebDAV writes. " +
       "To switch it, run the same command with --enable-git. --yes never switches, because its answer " +
       "to the question is Cancel."
+    );
+  }
+  if (e instanceof GitServiceMissingError) {
+    return (
+      `${e.message}.\n` +
+      "b6p works with scripts only through git, so --enable-git cannot help here: no b6p command can pull or publish " +
+      "this script until its site has a git service. Ask BlueStep to turn git on for the site. Until then, edit and " +
+      "publish the script in the platform's own script editor."
     );
   }
   if (e instanceof GitWrongBranchError) {

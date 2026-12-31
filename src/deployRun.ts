@@ -12,6 +12,7 @@ import {
 import { pushProblem, SWITCHED_TO_GIT_NOTICE } from "./pushOutcome";
 import { describePublishRefusal, publishRefusalOfError } from "./publishRefusal";
 import { describeGitError } from "./gitErrors";
+import { describeScriptError } from "./scriptErrors";
 
 /**
  * What to do with a deploy config.
@@ -200,12 +201,12 @@ export function describeDeploy(
     if (r.error !== undefined) {
       failed += 1;
       const refusal = publishRefusalOfError(r.error);
-      const gitMessage = refusal ? undefined : describeGitError(r.error);
+      const known = refusal ? undefined : (describeGitError(r.error) ?? describeScriptError(r.error));
       errors.push(
         refusal
           ? `${r.target}: ${describePublishRefusal(refusal)}`
-          : gitMessage !== undefined
-            ? `${r.target}: ${gitMessage}`
+          : known !== undefined
+            ? `${r.target}: ${known}`
             : `${r.target}: failed: ${r.error instanceof Error ? r.error.message : String(r.error)}`
       );
     } else {
