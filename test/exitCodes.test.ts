@@ -197,16 +197,23 @@ test("`script audit` outside a script tree fails instead of printing null", () =
 test("--yes still fails fast on a prompt it cannot answer", () => {
   // An input box with no default is read from stdin even under --yes; with nothing to read, the run
   // must fail with a diagnosis rather than block until the job times out.
-  const run = runCli(["--yes", "script", "push"], "");
+  const run = runCli(["--yes", "script", "pull"], "");
   assert.equal(run.status, EXIT_FAILURE);
   assert.match(run.stderr, /No input available/, "should say stdin could not answer the prompt");
+});
+
+test("`script push` outside a script tree fails without asking for an address", () => {
+  const run = runCli(["script", "push"], "");
+  assert.equal(run.status, EXIT_FAILURE);
+  assert.match(run.stderr, /is not in a script's folder/);
+  assert.doesNotMatch(run.stderr, /No input available/);
 });
 
 test("a closed stdin fails rather than silently exiting 0", () => {
   // Regression: readline's question() never settles when the stream closes, so
   // the action promise hung, the teardown never ran, and Node exited 0 from a
   // command that did nothing.
-  const run = runCli(["script", "push"], "");
+  const run = runCli(["script", "pull"], "");
   assert.equal(run.status, EXIT_FAILURE);
 });
 

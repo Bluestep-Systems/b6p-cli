@@ -2,6 +2,7 @@
 
 import {
   bsjsGit,
+  GitLineEndingsError,
   GitServiceMissingError,
   GitStagedChangesError,
   GitSwitchDeclinedError,
@@ -60,6 +61,14 @@ export function describeGitError(e: unknown): string | undefined {
       "b6p keeps the draft's files exactly as they are, so it does not work in a draft folder that converts line " +
       "endings. Run: git -C <script>/draft config --local --unset-all core.autocrlf  then push or pull again. " +
       "Your global git settings do not matter here."
+    );
+  }
+  if (e instanceof GitLineEndingsError) {
+    return (
+      `${e.message}\n` +
+      "Clone it again without the conversion: git clone -c core.autocrlf=false -b draft <the clone's URL> <new folder>. " +
+      "If you had edits, copy them into the new clone, then run the command there. Or let b6p clone it: " +
+      "b6p script pull <the clone's URL>."
     );
   }
   if (e instanceof GitSymlinkError) {

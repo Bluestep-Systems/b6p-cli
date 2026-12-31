@@ -242,14 +242,16 @@ platform; the verbs beneath it act on that part.
 
 | Command                                                                | Purpose                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `b6p script pull <webdav-url>`                                         | Pull a script by URL (clones its git draft)                               |
-| `b6p script pull <webdav-url> --enable-git`                            | Same, and switch a script still on WebDAV to git without asking (one-way) |
-| `b6p script pull --file <path>`                                        | Pull using metadata stored with a local file                              |
-| `b6p script push --file <path>`                                        | Push local files to the platform                                          |
+| `b6p script pull <script>`                                             | Pull a script by its URL (clones its git draft)                           |
+| `b6p script pull <id> --host https://<site>`                           | Pull a script by its id (`530024___12`)                                   |
+| `b6p script pull <script> --enable-git`                                | Same, and switch a script still on WebDAV to git without asking (one-way) |
+| `b6p script pull --file <path>`                                        | Pull the script a local file or folder belongs to                         |
+| `b6p script push --file <path>`                                        | Push the script a local file or folder belongs to                         |
+| `b6p script push <script> --root <folder>`                             | Push the folder with this `draft/` in it to that script                   |
 | `b6p script push --file <path> --snapshot --message "…"`               | Commit the draft with a message and publish it                            |
 | `b6p script push --file <path> --author "Jane Doe <jane@example.com>"` | Push as a given commit author                                             |
 | `b6p script push --file <path> --overwrite <file>`                     | Push, overwriting a file that changed on the platform                     |
-| `b6p script audit --file <path>`                                       | Diff local vs. server                                                     |
+| `b6p script audit --file <path>`                                       | Diff local vs. server (`--root <folder>` works too)                       |
 | `b6p script audit --file <path> --pull`                                | Audit and pull if differences found                                       |
 | `b6p script deploy <config.json>`                                      | Multi-target deploy from a config file                                    |
 | `b6p script setup --file <path>`                                       | Print the web-UI setup URL for a script                                   |
@@ -812,16 +814,30 @@ the gateway does not say which), `scope-missing` (`missingScope` names it), `not
 gateway could not give a verdict; `error` says what to do). A scope is `null` when it could not be told, and
 `token` is `null` without `tokens:self`.
 
-## WebDAV URL format
+## Naming a script
+
+`script pull` and `script push` take a script as any of these:
 
 ```
-https://<org>.bluestep.net/files/<id>/draft/
+https://<org>.bluestep.net/files/<number>/         its file folder (WebDAV)
+https://<org>.bluestep.net/git/<id>                its git clone URL (the platform's gitCloneUrl)
+<id>  with  --host https://<org>.bluestep.net      its id, such as 530024___12
 ```
 
-When a file has been pulled previously, the WebDAV URL is stored in its
-metadata — pass `--file <path>` instead of re-typing the URL.
+Without one, or with `--file` or `--root`, the script is the one the local path belongs to: the git clone the path is in
+says which script and which site, so nothing has to be typed again.
 
-A script is pulled into `<U######>/<script name>/`. Characters Windows refuses in a folder name (`< > : " / \ | ? *`),
+## Folders
+
+A script works in any folder. Move or rename its folder as you like (`<U######> - <org>/<feature>/<script>/`, say): its
+git clone, in `draft/`, still says which script it is. A clone made with git alone (`git clone -b draft <git clone URL>`)
+works too, where it is; it has no `declarations/`, which `script pull` brings. On Windows, clone with
+`-c core.autocrlf=false`: b6p refuses a clone whose line endings git converted.
+
+A script pulled before b6p used git has no clone yet. It is found by its `<U######>/<script name>/` folder until its first
+pull or push, so move it after that.
+
+`script pull` puts a new script in `<U######>/<script name>/`. Characters Windows refuses in a folder name (`< > : " / \ | ? *`),
 trailing dots and spaces become `_`, and a reserved name such as `CON` gets a `_` after it, on every system. A script
 already pulled into a folder of another name stays there.
 

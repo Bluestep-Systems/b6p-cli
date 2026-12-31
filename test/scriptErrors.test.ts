@@ -21,6 +21,12 @@ describe("describeScriptError", () => {
     assert.match(text, /b6p script pull https:\/\/<site>\/files\/<id>\/ --workspace/);
   });
 
+  it("ScriptMismatchError: names both scripts and how to go on with either", () => {
+    const text = describeScriptError(new Err.ScriptMismatchError("/w/draft", "654015___1", "654015___2")) ?? "";
+    assert.match(text, /clone in \/w\/draft is of script 654015___1, but script 654015___2/);
+    assert.match(text, /Move it out.*654015___1.*pull 654015___2 again/s);
+  });
+
   it("ignores every other error, core's other lookup errors included", () => {
     assert.strictEqual(describeScriptError(new Err.ScriptUrlParserError("boom")), undefined);
     assert.strictEqual(describeScriptError("ScriptNotVisibleError"), undefined);

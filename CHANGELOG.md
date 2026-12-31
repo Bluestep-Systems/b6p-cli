@@ -7,7 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Needs the b6p-core release that carries `GitServiceMissingError` and `Err.ScriptNotVisibleError`.
+Needs the b6p-core release that carries `GitServiceMissingError`, `Err.ScriptNotVisibleError` and
+`ScriptService.workspaceOf`.
+
+### Added
+
+- **`b6p script pull` and `push` take a script's git clone URL, or its id with `--host`** (#52), besides its WebDAV URL.
+- **The script commands work in any folder layout** (#52, bluestep-ai#67): the git clone a path is in says which script
+  and site it belongs to. A script's folder can be moved or renamed, `--root` works outside `U######/<script>`, and a
+  clone made with git alone can be pushed, pulled and audited where it is. When the clone and what b6p pulled into the
+  folder are different scripts, the command stops and names both.
+- **`b6p script audit --root <folder>`**, as in `script push`.
+
+### Changed
+
+- `b6p script push` with no address pushes the script `--root` (or the current folder) belongs to; it asks for an address
+  only when nothing says which.
+- `--file` or `--root` on a path in no script's folder is an error that says what is expected, instead of a question
+  whose answer could not work.
+- A clone whose line endings git converted (`core.autocrlf`, on by default in Git for Windows) is refused, with how to
+  clone it again.
 
 ### Fixed
 
@@ -93,7 +112,7 @@ Needs b6p-core 1.15.0.
 - **`b6p marketplace push-status` and `retry` read a rollout the gateway recovered after a restart** (ClickUp
   1k5g91bw26z). Such a rollout has no person who pushed it, and it used to fail as a malformed answer. It now prints
   `pushed:    <time> by the gateway (recovered after a restart)`; `--json` carries `pusher` as `{ "kind":
-  "crash-recovery" }` (and `{ "kind": "global-user", "classid", "seqnum" }` for a person, which gains the `kind`).
+"crash-recovery" }` (and `{ "kind": "global-user", "classid", "seqnum" }` for a person, which gains the `kind`).
 - **A question after `b6p auth login`'s browser prompt no longer shows every key twice.** After "Press Enter to open
   … in your browser...", the next question echoed each typed key twice ("yyeess"), on every system. The Enter prompt's reader was closed without its own cleanup and stayed attached to the terminal
   beside the next prompt's reader. Since 1.8.0.
@@ -307,7 +326,7 @@ Requires b6p-core 1.8.1 (bundled).
   `b6p auth token rotate --tokenid <alias|id> --days <1-365>` gives a refreshable token's new secret an
   expiry that many days from now; without `--days` the expiry is kept, as before. The rotation stays idempotent: a
   lost answer is retried once under the same Idempotency-Key and the same expiry. `b6p auth token refreshable
-  <on|off> --tokenid <alias|id>` turns the flag on or off (a `tokens:self` token may do both), and
+<on|off> --tokenid <alias|id>` turns the flag on or off (a `tokens:self` token may do both), and
   `b6p auth token create --refreshable` mints a token refreshable. Making a token refreshable asks first (Cancel is
   the default), since it can then be kept alive indefinitely; `--yes` goes ahead with a warning, and a token that is
   already refreshable is not asked about. `b6p auth token list`
@@ -427,7 +446,7 @@ Requires b6p-core 1.8.1 (bundled).
   The standalone binaries bundle their own Node and are unaffected. `engines` is only advisory to npm,
   so `b6p` also checks the Node major at startup and exits `1` with a clear message below 24.
 - **Failing commands now exit `1`** where they used to exit `0` (for example `b6p script deploy
-  missing.json`). A pipeline that relied on `b6p` never failing will go red. See Fixed below.
+missing.json`). A pipeline that relied on `b6p` never failing will go red. See Fixed below.
 
 ### Added
 
@@ -535,7 +554,7 @@ and snapshot. 0.8.x clients stop working against a script once it is on git: upd
   `0`. A plain push is judged by `pushed` alone.
 - A push that stops after switching a script to git (a declined overwrite, for instance) reports `switchedToGit: true`; the switch stands.
 - **A push is a git commit and needs an author.** `--author "Name <email>"`, or `b6p config set author "Name
-  <email>"`, or (as before for git users) `git config user.name/user.email` or `GIT_AUTHOR_*` in the
+<email>"`, or (as before for git users) `git config user.name/user.email` or `GIT_AUTHOR_*` in the
   environment. With none, the push exits `1` and says how to fix it.
 - **Pulls and pushes work on the script's git draft.** `pull` clones it (or fast-forwards an existing clone);
   there is no WebDAV draft or snapshot transfer any more. `audit` needs a pulled git working copy.
@@ -583,7 +602,7 @@ and snapshot. 0.8.x clients stop working against a script once it is on git: upd
 
 - **`--yes` and an empty answer now decline overwrites and deletes.** Core 0.8.0 puts the safe
   answer first in every prompt that overwrites or deletes something on the platform (`[Cancel] /
-  Overwrite all`, `[No] / Yes`), and `--yes` or pressing Enter takes that first answer. Before, `--yes`
+Overwrite all`, `[No] / Yes`), and `--yes` or pressing Enter takes that first answer. Before, `--yes`
   overwrote files changed on the platform and deleted platform-only files without showing either
   question. A script or agent that relies on `--yes` now gets exit `1` where it used to overwrite
   (with the command that confirms the files), and keeps platform-only files where it used to delete
@@ -639,7 +658,7 @@ and snapshot. 0.8.x clients stop working against a script once it is on git: upd
   Each line now answers the next prompt. On a non-terminal stdin the answer is written after its
   prompt, so the output shows what was answered (never for a token).
 - **An answer that matches none of a prompt's options now says so** (`"Overwrite" is not one of the
-  answers (Cancel, Overwrite all), so none was chosen.`) instead of declining silently.
+answers (Cancel, Overwrite all), so none was chosen.`) instead of declining silently.
 
 ## [0.7.0] — 2026-08-24
 
@@ -668,7 +687,7 @@ Entry added on 2026-09-25: this release shipped without one.
   argument or output is affected. The source did not change either; it type-checks clean on 5.9.2,
   6.0.0-beta and 7.0.2 alike, so this is a toolchain change only.
 
-  **Why.** `b6p-core` compiles TypeScript *at runtime* — `b6p push --snapshot` transpiles a
+  **Why.** `b6p-core` compiles TypeScript _at runtime_ — `b6p push --snapshot` transpiles a
   component's `draft/scripts/*.ts` in-process — and TypeScript 7 cannot do that. Its `typescript`
   entry point is only a version stub, the classic API (`createProgram`, `transpileModule`) is gone,
   and its replacement drives a per-platform native Go binary over JSON-RPC, which cannot be inlined
@@ -712,10 +731,10 @@ Entry added on 2026-09-25: this release shipped without one.
   `0` without pulling anything. `CliPrompt` now detects end-of-input and fails with an actionable
   message (exit `1`), and remembers that stdin is spent so a later prompt reports the same thing
   rather than readline's internal `readline was closed`. That second half is
-  [ClickUp 86bb8f6v0](https://app.clickup.com/t/86bb8f6v0): a push reaching a *second* "upstairs file
+  [ClickUp 86bb8f6v0](https://app.clickup.com/t/86bb8f6v0): a push reaching a _second_ "upstairs file
   changed" prompt with one piped answer died on that internal error mid-push.
 
-  An answer that *is* available always wins: piped input ends in the same turn its bytes arrive, so
+  An answer that _is_ available always wins: piped input ends in the same turn its bytes arrive, so
   the end-of-input check is deferred one macrotask — `echo Sync | b6p ...` still works. Covered by
   `test/CliPrompt.test.ts`, whose cases fail (hang, then time out) against the old implementation.
 
@@ -730,10 +749,10 @@ behaviour changes; the CLI's role is to surface them.
   integrity check runs before the write rather than after it.
 - **`b6p push --snapshot` no longer prints "Snapshot complete!" when the snapshot history was not
   recorded** (ClickUp 86bbed9wu). The history mutation is retried when the platform rejects it with
-  the post-upload "version mismatch" (which is what made the *second* consecutive snapshot push to a
+  the post-upload "version mismatch" (which is what made the _second_ consecutive snapshot push to a
   component lose its restore point); if it still fails, the push says so explicitly.
 - **`b6p audit --pull` no longer authorizes overwrites non-interactively.** Its "Sync?" confirmation
-  now defaults to *Cancel*, so `--yes` declines rather than overwriting locally-edited files, and a
+  now defaults to _Cancel_, so `--yes` declines rather than overwriting locally-edited files, and a
   real confirmation only force-overwrites the files it actually listed. To take the platform copy
   non-interactively, delete the file and pull.
 
@@ -775,7 +794,7 @@ behaviour changes; the CLI's role is to surface them.
   the root `tsc` are deliberately different majors. Without this change the TypeScript 7 upgrade would
   have broken the build outright: TS 7 ships **no** `lib.*.d.ts` files at all (the Go port embeds them),
   so the old root-resolved lookup would have found zero libs and thrown `copy-ts-libs: no lib.*.d.ts
-  found`. `scripts/build-sea.mjs` reads `dist/lib/` and inherits the fix.
+found`. `scripts/build-sea.mjs` reads `dist/lib/` and inherits the fix.
 
 ### Removed
 
