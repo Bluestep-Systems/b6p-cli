@@ -6,19 +6,26 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { Err, type ComponentBuildStatus } from "@bluestep-systems/b6p-core";
+import { Err, type ComponentBuildStatus, type ComponentRecord } from "@bluestep-systems/b6p-core";
 import {
   buildReportLines,
   componentCommand,
+  hostOrigin,
   originUrlFromClone,
   parseOriginUrl,
   printable,
   publishFailureHint,
+  requireTexts,
+  resolveCatalogOrigin,
   resolveRepoUrl,
   runBuild,
+  runCreate,
+  runList,
   runPublish,
   runStatus,
+  runUpdate,
   withoutCredentials,
+  type ComponentCatalogOps,
   type ComponentIo,
   type ComponentOps,
   type RepoTarget,
@@ -468,4 +475,182 @@ test("every verb: an error the action does not word is thrown on, for the top le
   await assert.rejects(runBuild(ops({ build: notFound }).ops, recorder().io, TYPED, { wait: true }, "posix"), (e) => e === notFound);
   await assert.rejects(runStatus(ops({ status: notFound }).ops, recorder().io, TYPED, {}), (e) => e === notFound);
   await assert.rejects(runPublish(ops({ publish: notFound }).ops, recorder().io, TYPED, "posix"), (e) => e === notFound);
+});
+
+// ── create, list, update ─────────────────────────────────────────────
+
+const ORIGIN = "https://config.example.net";
+const RECORD: ComponentRecord = {
+  id: "120190___7",
+  displayName: "Task Board",
+  repoName: "task-board",
+  repoUrl: `${ORIGIN}/git/component/task-board.git`,
+  summary: "Tasks by state",
+  description: "A board of tasks.",
+  useCases: ["Show open tasks"],
+};
+const NEW = {
+  origin: ORIGIN,
+  repoName: "task-board",
+  displayName: "Task Board",
+  summary: "Tasks by state",
+  description: "A board of tasks.",
+  useCases: ["Show open tasks"],
+};
+const LOOKUP = `b6p component list task-board --host ${ORIGIN}`;
+const BOARD: RepoTarget = { url: `${ORIGIN}/git/component/task-board.git`, fromClone: false };
+
+function catalogOps(answers: {
+  create?: Answer<ComponentRecord>;
+  list?: Answer<ComponentRecord[]>;
+  update?: Answer<ComponentRecord>;
+}): { ops: ComponentCatalogOps; calls: Array<{ verb: string; args: unknown }> } {
+  const calls: Array<{ verb: string; args: unknown }> = [];
+  const never = new Error("not expected in this test");
+  return {
+    calls,
+    ops: {
+      create: (args) => (calls.push({ verb: "create", args }), answer(answers.create ?? never)),
+      list: (args) => (calls.push({ verb: "list", args }), answer(answers.list ?? never)),
+      update: (args) => (calls.push({ verb: "update", args }), answer(answers.update ?? never)),
+    },
+  };
+}
+
+test("hostOrigin and resolveCatalogOrigin: --host wins, then a component clone's origin; no other repo names an organization", () => {
+  assert.equal(hostOrigin(`${ORIGIN}/some/page`), ORIGIN);
+  for (const bad of ["", "config.example.net", "http://config.example.net"]) {
+    assert.throws(() => hostOrigin(bad), /--host must be the organization's https address/);
+  }
+  inTemp((root) => {
+    assert.throws(() => resolveCatalogOrigin(undefined, root, root), /Pass --host/);
+    fs.mkdirSync(path.join(root, ".git"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".git", "config"), CONFIG);
+    assert.equal(resolveCatalogOrigin(undefined, root, root), ORIGIN);
+    assert.equal(resolveCatalogOrigin("https://other.example.net", root, root), "https://other.example.net");
+    fs.writeFileSync(path.join(root, ".git", "config"), CONFIG.replace(URL_, "https://github.com/org/repo.git"));
+    assert.throws(() => resolveCatalogOrigin(undefined, root, root), /Pass --host/);
+  });
+});
+
+test("requireTexts refuses a blank text by its option's name, and passes what was not given", () => {
+  requireTexts({});
+  requireTexts(NEW);
+  assert.throws(() => requireTexts({ ...NEW, summary: " " }), /^Error: --summary is empty/);
+  assert.throws(() => requireTexts({ ...NEW, displayName: "" }), /--display-name is empty/);
+  assert.throws(() => requireTexts({ useCases: ["one", ""] }), /--use-case is empty/);
+});
+
+test("create: one JSON body with the id and the repo URL, and both for people", async () => {
+  const fake = catalogOps({ create: RECORD });
+  const r = recorder();
+  await runCreate(fake.ops, r.io, NEW, "posix");
+  assert.deepEqual(fake.calls, [{ verb: "create", args: NEW }]);
+  assert.deepEqual(r.json, [RECORD]);
+  assert.deepEqual(r.info, ["Created Task Board (120190___7)", `Repo: ${RECORD.repoUrl}`]);
+  assert.deepEqual([r.failed, r.notices], [[], []]);
+});
+
+test("create: a taken name fails, says so, and tries no other name", async () => {
+  const taken = new Err.ComponentNameTakenError("task-board", ["The repoName given is already used by another component."]);
+  const fake = catalogOps({ create: taken });
+  const r = recorder();
+  await runCreate(fake.ops, r.io, NEW, "posix");
+  assert.equal(fake.calls.length, 1);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.failed[0], /^The name "task-board" is taken:/);
+  assert.deepEqual(r.notices, [`Nothing was created. To look for the component that has it: ${LOOKUP}`]);
+  assert.deepEqual(r.json, []);
+});
+
+test("create: a refusal says nothing was created; FORBIDDEN also says who may create", async () => {
+  for (const [code, notice] of [
+    ["PRECONDITION", "Nothing was created."],
+    ["FORBIDDEN", "Nothing was created. Creating a component takes an administrator of the organization."],
+  ]) {
+    const refused = new Err.ComponentOperationError(["no"], { fromPlatform: true, codes: [code], nothingWritten: true });
+    const r = recorder();
+    await runCreate(catalogOps({ create: refused }).ops, r.io, NEW, "posix");
+    assert.deepEqual(r.failed, ["no"]);
+    assert.deepEqual(r.notices, [notice]);
+  }
+});
+
+test("create: an answer that does not tell never claims nothing was created; it offers the lookup", async () => {
+  const unknown = new Err.ComponentOutcomeUnknownError("create", "task-board", "HTTP 502", new Error("x"));
+  const fake = catalogOps({ create: unknown });
+  const r = recorder();
+  await runCreate(fake.ops, r.io, NEW, "posix");
+  assert.equal(fake.calls.length, 1);
+  assert.deepEqual(r.failed, [unknown.message]);
+  assert.match(r.failed[0], /not known whether the create/);
+  assert.equal(r.notices.length, 1);
+  assert.doesNotMatch(r.notices[0], /Nothing was created/);
+  assert.ok(r.notices[0].endsWith(LOOKUP));
+});
+
+test("create: a component whose repo URL is missing is reported and fails", async () => {
+  const r = recorder();
+  await runCreate(catalogOps({ create: { ...RECORD, repoUrl: null } }).ops, r.io, NEW, "posix");
+  assert.equal(r.json.length, 1);
+  assert.equal(r.failed.length, 1);
+  assert.match(r.info[0], /120190___7/);
+});
+
+test("list: the rows for people and as JSON, without terminal control characters; no match is an answer", async () => {
+  const fake = catalogOps({ list: [RECORD, { ...RECORD, displayName: "Odd\u001b[31m", repoUrl: null, summary: null }] });
+  const r = recorder();
+  await runList(fake.ops, r.io, { origin: ORIGIN, name: "board" });
+  assert.deepEqual(fake.calls, [{ verb: "list", args: { origin: ORIGIN, name: "board" } }]);
+  assert.deepEqual(r.info, [
+    "Task Board (120190___7)",
+    `  Repo: ${RECORD.repoUrl}`,
+    "  Tasks by state",
+    "Odd[31m (120190___7)",
+    "  Repo: none yet",
+  ]);
+  const none = recorder();
+  await runList(catalogOps({ list: [] }).ops, none.io, { origin: ORIGIN, name: "board" });
+  assert.deepEqual(none.json, [[]]);
+  assert.deepEqual(none.info, [`No component matches "board" at ${ORIGIN}.`]);
+  assert.deepEqual(none.failed, []);
+});
+
+test("update: sends the given fields and prints the new row", async () => {
+  const fake = catalogOps({ update: RECORD });
+  const r = recorder();
+  await runUpdate(fake.ops, r.io, BOARD, { summary: "Tasks by state" }, "posix");
+  assert.deepEqual(fake.calls, [{ verb: "update", args: { repoUrl: BOARD.url, summary: "Tasks by state" } }]);
+  assert.deepEqual(r.json, [RECORD]);
+  assert.deepEqual(r.info, ["Updated Task Board (120190___7)"]);
+});
+
+test("update: a refusal says nothing was changed, an unknown outcome offers the lookup, a refused clone URL is explained", async () => {
+  const stale = new Err.ComponentOperationError(["Modified by another writer"], {
+    fromPlatform: true,
+    codes: ["CONCURRENT_MODIFICATION"],
+    nothingWritten: true,
+  });
+  const refused = recorder();
+  await runUpdate(catalogOps({ update: stale }).ops, refused.io, BOARD, { summary: "x" }, "posix");
+  assert.deepEqual([refused.failed, refused.notices], [["Modified by another writer"], ["Nothing was changed."]]);
+
+  const lost = recorder();
+  const unknown = new Err.ComponentOutcomeUnknownError("update", "task-board", "HTTP 502", new Error("x"));
+  await runUpdate(catalogOps({ update: unknown }).ops, lost.io, BOARD, { summary: "x" }, "posix");
+  assert.deepEqual(lost.failed, [unknown.message]);
+  assert.ok(lost.notices[0].endsWith(LOOKUP));
+
+  const badUrl = recorder();
+  const urlError = new Err.ComponentUrlError("Not a component repo URL");
+  await runUpdate(catalogOps({ update: urlError }).ops, badUrl.io, CLONE, { summary: "x" }, "posix");
+  assert.deepEqual(badUrl.failed, ["Not a component repo URL"]);
+  assert.match(badUrl.notices[0], /this clone's origin.*b6p component update/);
+});
+
+test("create, list and update throw on what they do not word", async () => {
+  const other = new Error("no sign-in");
+  await assert.rejects(runCreate(catalogOps({ create: other }).ops, recorder().io, NEW, "posix"), (e) => e === other);
+  await assert.rejects(runList(catalogOps({ list: other }).ops, recorder().io, { origin: ORIGIN }), (e) => e === other);
+  await assert.rejects(runUpdate(catalogOps({ update: other }).ops, recorder().io, BOARD, { summary: "x" }, "posix"), (e) => e === other);
 });

@@ -52,24 +52,29 @@ point [src/index.ts](src/index.ts) (version injection and `parseAsync` only); th
   hang off core's `ScriptService` at `core.script` (`push`/`pull`/`audit`/`deploy`/`getSetupUrl`);
   account-level operations (`updateCredentials`, `report`, `setConfig`, `checkForUpdates`) stay
   directly on `core`.
-- **`b6p component build | status | publish` only word what core's `core.component` answers**
+- **`b6p component create | list | update | build | status | publish` only word what core's `core.component` answers**
   ([src/commands/component.ts](src/commands/component.ts)). The platform builds, checks and refuses; the CLI
   sends nothing of its own to `/gql`. Each verb's outcome handling is a function over a small interface
-  (`runBuild` / `runStatus` / `runPublish` over `ComponentOps` and `ComponentIo`), tested without a terminal;
+  (`runBuild` / `runStatus` / `runPublish` over `ComponentOps`, `runCreate` / `runList` / `runUpdate` over
+  `ComponentCatalogOps`, all with `ComponentIo`), tested without a terminal;
   a new outcome gets a branch there and a test. Rules that are easy to break:
   - The repo URL is optional inside a clone: `origin` is read from the repo's own git config by file read (a
     worktree's or submodule's `.git` file and a bare repo included), never by running git, and the nearest
     repo answers. `insteadOf`, `include`, `GIT_DIR` are not applied.
   - A URL's user name and password are dropped before anything else sees it (`withoutCredentials`): a
     clone's origin often carries a token, and the user never typed that URL.
-  - A printed command goes through `componentCommand`: quoted per `ShellDialect`, and without the URL when it
+  - A printed command goes through `componentCommand`, or `lookupCommand` for the `list` lookup: quoted per `ShellDialect`, and without the URL when it
     came from the clone.
   - Exit `1` through `ctx.fail`: a `FAILED` build, a wait that ran out, a publish that did not come back as
     published, a refused URL. Exit `0`: "never built", a `FAILED` build read by `status`, a queued build.
   - After a failed publish, `publishFailureHint` says "Nothing was published" only when the platform
     refused (`fromPlatform`); for an answer that could not be read it says the outcome is unknown and offers
     `status`. It offers `build` only as the usual reason, never as fact, and not for `FORBIDDEN`.
-  - The builder's text is printed through `printable` (no terminal control characters).
+  - `create` always takes `--host`: a write never guesses its organization, not from the clone either. A taken name
+    fails and no other is tried. "Nothing was created" is said only for core's `nothingWritten` refusals;
+    `ComponentOutcomeUnknownError` says the outcome is unknown and prints the `list` command. Neither `create` nor
+    `update` is ever sent again.
+  - The builder's text and the catalog's are printed through `printable` (no terminal control characters).
 - **`b6p marketplace push-status` only words what core's rollout calls answer** ([src/rolloutOutput.ts](src/rolloutOutput.ts); polling and
   its backoff live in core's `waitForRollout`). Reading a rollout exits `0` whatever its stage (a refused push is an answer);
   only `--wait` fails, and it passes only when `fullyApplied` (stage `APPLIED`, no organization `BEHIND` or `REFUSED`). Progress

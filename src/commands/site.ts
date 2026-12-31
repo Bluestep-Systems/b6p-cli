@@ -9,7 +9,7 @@ import {
 import type { GlobalOpts } from "../context";
 import { withCoreRenewing } from "../gatewayRun";
 import { detectShellDialect, shellQuote, type ShellDialect } from "../pushOutcome";
-import { originUrlFromClone, printable, withoutCredentials } from "./component";
+import { originOf, originUrlFromClone, printable, withoutCredentials } from "./component";
 
 /**
  * One GitSite's deploy, as the platform reports it (core's `GitSiteDeployStatus`).
@@ -68,23 +68,6 @@ export interface SiteHost {
   origin: string;
   /** True when the origin was read from the clone's `origin` remote, not typed @lastreviewed null */
   fromClone: boolean;
-}
-
-/**
- * The tenant origin a `--host` value or a repo URL names: `https://<host>[:port]`, nothing else. Credentials, path,
- * query and fragment are dropped; only `https` is accepted.
- * @param value An origin or a URL
- * @returns The origin, or null when the value is not an https URL
- * @lastreviewed null
- */
-export function originOf(value: string): string | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(value.trim());
-  } catch {
-    return null;
-  }
-  return parsed.protocol === "https:" && parsed.hostname !== "" ? parsed.origin : null;
 }
 
 /**

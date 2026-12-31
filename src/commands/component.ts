@@ -1,7 +1,14 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Command } from "commander";
-import { Err, type ComponentBuildStatus, type ComponentService } from "@bluestep-systems/b6p-core";
+import {
+  ComponentService,
+  Err,
+  type ComponentBuildStatus,
+  type ComponentCatalogFields,
+  type ComponentCreateOptions,
+  type ComponentRecord,
+} from "@bluestep-systems/b6p-core";
 import type { GlobalOpts } from "../context";
 import { withCoreRenewing } from "../gatewayRun";
 import { detectShellDialect, shellQuote, type ShellDialect } from "../pushOutcome";
@@ -227,6 +234,65 @@ export function resolveRepoUrl(given: string | undefined, cwd: string = process.
   throw new Error(
     "No component repo URL. Run this inside a clone of the component's repo, or pass the URL: " +
       "b6p component <verb> https://<host>/git/component/<name>.git"
+  );
+}
+
+/**
+ * The tenant origin a `--host` value or a repo URL names: `https://<host>[:port]`, nothing else. Credentials, path,
+ * query and fragment are dropped; only `https` is accepted.
+ * @param value An origin or a URL
+ * @returns The origin, or null when the value is not an https URL
+ * @lastreviewed null
+ */
+export function originOf(value: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  return parsed.protocol === "https:" && parsed.hostname !== "" ? parsed.origin : null;
+}
+
+/**
+ * The origin a `--host` value names.
+ * @param host The value as typed
+ * @throws Error when it is empty or not an https address
+ * @lastreviewed null
+ */
+export function hostOrigin(host: string): string {
+  const origin = originOf(host);
+  if (origin === null) {
+    throw new Error("--host must be the organization's https address, for example --host https://<host>");
+  }
+  return origin;
+}
+
+/**
+ * The organization whose catalog `list` reads: `--host` when given, else the host of the clone's `origin`. Only a
+ * component repo URL names one: any other origin (a GitHub clone, say) would be sent the stored token.
+ * @param host The `--host` value, if any
+ * @param cwd The directory to look for a clone from
+ * @param stopAt The walk does not go above this directory (for tests)
+ * @throws Error naming both ways to supply it when neither is available
+ * @lastreviewed null
+ */
+export function resolveCatalogOrigin(host: string | undefined, cwd: string = process.cwd(), stopAt?: string): string {
+  if (host !== undefined) {
+    return hostOrigin(host);
+  }
+  const clone = originUrlFromClone(cwd, stopAt);
+  if (clone !== null) {
+    try {
+      return ComponentService.parseRepoUrl(clone).origin;
+    } catch (e) {
+      if (!(e instanceof Err.ComponentUrlError)) {
+        throw e;
+      }
+    }
+  }
+  throw new Error(
+    "No organization to ask. Pass --host https://<host>, or run this inside a clone of a component's repo."
   );
 }
 
@@ -472,13 +538,194 @@ export async function runPublish(
 }
 
 /**
- * Mount custom-component operations at `b6p component <verb>`: `build` submits
+ * The catalog operations of core's `ComponentService` the actions call.
+ * @lastreviewed null
+ */
+export type ComponentCatalogOps = Pick<ComponentService, "create" | "list" | "update">;
+
+/**
+ * The command that looks a component up in its organization's catalog, to print after a write whose outcome is not
+ * known, or a taken name.
+ * @param name The repo name
+ * @param origin The organization's origin
+ * @param dialect The shell the command is printed for
+ * @lastreviewed null
+ */
+export function lookupCommand(name: string, origin: string, dialect: ShellDialect): string {
+  return ["b6p", "component", "list", name, "--host", origin].map((a) => shellQuote(a, dialect)).join(" ");
+}
+
+/**
+ * The lines that describe one catalog row for a human: names and id, then the repo URL and the summary.
+ * @lastreviewed null
+ */
+export function recordLines(record: ComponentRecord): string[] {
+  const name = record.displayName ?? record.repoName ?? "(no name)";
+  const lines = [`${name} (${record.id})`, `  Repo: ${record.repoUrl ?? "none yet"}`];
+  if (record.summary) {
+    lines.push(`  ${record.summary}`);
+  }
+  return lines.map(printable);
+}
+
+/**
+ * The catalog texts a command was given, refused when one is blank: the platform would store an empty text, and the
+ * catalog and the Build assistant would have nothing to show for it.
+ * @param fields The values of the options; one that was not passed is undefined
+ * @throws Error naming the option
+ * @lastreviewed null
+ */
+export function requireTexts(fields: Partial<ComponentCatalogFields>): void {
+  const given: Array<[string, string | undefined]> = [
+    ["--display-name", fields.displayName],
+    ["--summary", fields.summary],
+    ["--description", fields.description],
+    ...(fields.useCases ?? []).map((u): [string, string] => ["--use-case", u]),
+  ];
+  for (const [option, value] of given) {
+    if (value !== undefined && value.trim() === "") {
+      throw new Error(`${option} is empty.`);
+    }
+  }
+}
+
+/**
+ * Report a create or an update that did not come back with the row, when the reason is one core words: an unknown
+ * outcome (never said to be a refusal), or a refusal, which wrote nothing.
+ * @param done What the platform did not do, e.g. `created`
+ * @param permission What `FORBIDDEN` means for this write
+ * @returns True when the error has been reported
+ * @lastreviewed null
+ */
+function reportWriteFailure(
+  io: ComponentIo,
+  e: unknown,
+  done: "created" | "changed",
+  permission: string,
+  lookup: string
+): boolean {
+  if (e instanceof Err.ComponentOutcomeUnknownError) {
+    io.fail(printable(e.message));
+    io.notice(`It was sent once and is not sent again. Before you repeat it, look the component up: ${lookup}`);
+    return true;
+  }
+  if (e instanceof Err.ComponentNameTakenError) {
+    io.fail(printable(e.message));
+    io.notice(`Nothing was created. To look for the component that has it: ${lookup}`);
+    return true;
+  }
+  if (e instanceof Err.ComponentOperationError && e.nothingWritten) {
+    io.fail(printable(e.message));
+    io.notice(`Nothing was ${done}.${e.codes.includes("FORBIDDEN") ? ` ${permission}` : ""}`);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * `b6p component create`: create a component with its repo and print its id and repo URL. A taken name fails and no
+ * other is tried; an answer that does not tell fails with the command that looks the component up.
+ * @lastreviewed null
+ */
+export async function runCreate(
+  ops: ComponentCatalogOps,
+  io: ComponentIo,
+  opts: ComponentCreateOptions,
+  dialect: ShellDialect = detectShellDialect()
+): Promise<void> {
+  let record: ComponentRecord;
+  try {
+    record = await ops.create(opts);
+  } catch (e) {
+    const lookup = lookupCommand(opts.repoName, opts.origin, dialect);
+    if (
+      reportWriteFailure(io, e, "created", "Creating a component takes an administrator of the organization.", lookup)
+    ) {
+      return;
+    }
+    throw e;
+  }
+  io.emitJson(record);
+  io.info(printable(`Created ${record.displayName ?? opts.displayName} (${record.id})`));
+  if (record.repoUrl === null) {
+    io.fail("The component was created, but the platform gave no repo URL for it.");
+    return;
+  }
+  io.info(printable(`Repo: ${record.repoUrl}`));
+}
+
+/**
+ * `b6p component list`: print the organization's components, or those a name matches. No match is an answer, not a
+ * failure.
+ * @lastreviewed null
+ */
+export async function runList(
+  ops: ComponentCatalogOps,
+  io: ComponentIo,
+  opts: { origin: string; name?: string }
+): Promise<void> {
+  const records = await ops.list(opts);
+  io.emitJson(records);
+  if (records.length === 0) {
+    io.info(
+      opts.name === undefined
+        ? `No components at ${opts.origin}.`
+        : `No component matches "${opts.name}" at ${opts.origin}.`
+    );
+    return;
+  }
+  for (const record of records) {
+    for (const line of recordLines(record)) {
+      io.info(line);
+    }
+  }
+}
+
+/**
+ * `b6p component update`: change the catalog fields that were given and print the row as the platform now has it.
+ * @lastreviewed null
+ */
+export async function runUpdate(
+  ops: ComponentCatalogOps,
+  io: ComponentIo,
+  target: RepoTarget,
+  fields: Partial<ComponentCatalogFields>,
+  dialect: ShellDialect = detectShellDialect()
+): Promise<void> {
+  let record: ComponentRecord;
+  try {
+    record = await ops.update({ repoUrl: target.url, ...fields });
+  } catch (e) {
+    if (reportUrlRefusal(io, e, "update", target)) {
+      return;
+    }
+    const { origin, repoName } = ComponentService.parseRepoUrl(target.url);
+    const lookup = lookupCommand(repoName, origin, dialect);
+    if (reportWriteFailure(io, e, "changed", "Changing it needs edit permission on the component.", lookup)) {
+      return;
+    }
+    throw e;
+  }
+  io.emitJson(record);
+  io.info(printable(`Updated ${record.displayName ?? record.repoName ?? "the component"} (${record.id})`));
+}
+
+/** Gather a repeated option's values. @lastreviewed null */
+function collect(value: string, previous: string[] | undefined): string[] {
+  return [...(previous ?? []), value];
+}
+
+/**
+ * Mount custom-component operations at `b6p component <verb>`: `create` makes a
+ * component with its repo, in the organization `--host` names (always typed: a
+ * create must not guess where); `list` reads the organization's catalog;
+ * `update` changes the catalog fields a publish does not copy; `build` submits
  * a build of a ref (platform default: the `draft` working branch) and waits for
  * a terminal state unless `--no-wait`; `status` reports the newest build (of an
  * exact `--sha` when given); `publish` publishes the current draft, which the
  * platform accepts only with a SUCCEEDED build of exactly that commit.
  *
- * Every verb takes the component's git repo URL
+ * Every verb on an existing component takes its git repo URL
  * (`https://<host>/git/component/<name>.git`) as its optional positional —
  * inside a clone it is read from `origin`. The URL is resolved before the
  * session starts, so a missing one costs no request. The verbs use the stored
@@ -487,7 +734,9 @@ export async function runPublish(
  */
 export function registerComponentCommands(program: Command): void {
   const globals = () => program.opts<GlobalOpts>();
-  const component = program.command("component").description("Build and publish BlueStep One custom components");
+  const component = program
+    .command("component")
+    .description("Create, build and publish BlueStep One custom components");
   const ioOf = (ctx: {
     emitJson(payload: unknown): void;
     fail(message: string): void;
@@ -498,6 +747,58 @@ export function registerComponentCommands(program: Command): void {
     info: (message) => ctx.prompt.info(message),
     notice: (message) => ctx.prompt.notice(message),
   });
+
+  component
+    .command("create <repo-name>")
+    .description("Create a component with its git repo. The repo name cannot be changed later")
+    .requiredOption("--host <url>", "The organization to create it in, https://<host>")
+    .requiredOption("--display-name <name>", "The name people see")
+    .requiredOption("--summary <text>", "One line about the component")
+    .requiredOption("--description <text>", "What the component does, in full")
+    .requiredOption("--use-case <text>", "When to use it (repeat the option for several)", collect)
+    .action(
+      async (
+        repoName: string,
+        opts: { host: string; displayName: string; summary: string; description: string; useCase: string[] }
+      ) => {
+        const { displayName, summary, description, useCase: useCases } = opts;
+        const create = { origin: hostOrigin(opts.host), repoName, displayName, summary, description, useCases };
+        requireTexts(create);
+        await withCoreRenewing(globals(), (ctx) => runCreate(ctx.core.component, ioOf(ctx), create));
+      }
+    );
+
+  component
+    .command("list [name]")
+    .description("List the organization's components, or those whose repo or display name contains a name")
+    .option("--host <url>", "The organization, https://<host> (default: the one this clone came from)")
+    .action(async (name: string | undefined, opts: { host?: string }) => {
+      const origin = resolveCatalogOrigin(opts.host);
+      await withCoreRenewing(globals(), (ctx) => runList(ctx.core.component, ioOf(ctx), { origin, name }));
+    });
+
+  component
+    .command("update [repo-url]")
+    .description("Change what the catalog says about a component (a publish does not copy it from the repo)")
+    .option("--display-name <name>", "The name people see")
+    .option("--summary <text>", "One line about the component")
+    .option("--description <text>", "What the component does, in full")
+    .option("--use-case <text>", "When to use it (repeat the option for several); replaces the whole list", collect)
+    .action(
+      async (
+        repoUrl: string | undefined,
+        opts: { displayName?: string; summary?: string; description?: string; useCase?: string[] }
+      ) => {
+        const { displayName, summary, description, useCase: useCases } = opts;
+        const fields = { displayName, summary, description, useCases };
+        if (Object.values(fields).every((v) => v === undefined)) {
+          throw new Error("Nothing to change. Pass --display-name, --summary, --description or --use-case.");
+        }
+        requireTexts(fields);
+        const target = resolveRepoUrl(repoUrl);
+        await withCoreRenewing(globals(), (ctx) => runUpdate(ctx.core.component, ioOf(ctx), target, fields));
+      }
+    );
 
   component
     .command("build [repo-url]")

@@ -74,19 +74,59 @@ test("the advertised top level is exactly the documented set", () => {
   ]);
 });
 
-test("component owns build, status and publish, each with an optional repo URL", () => {
+test("component owns create, list, update, build, status and publish; a verb on an existing one takes an optional repo URL", () => {
   const component = child(program(), "component");
   assert.deepEqual(
     component.commands.map((c) => c.name()).filter((n) => n !== "help"),
-    ["build", "status", "publish"]
+    ["create", "list", "update", "build", "status", "publish"]
   );
-  for (const verb of component.commands) {
-    assert.match(verb.usage(), /\[repo-url\]/, `${verb.name()} takes an optional repo URL`);
+  for (const verb of ["update", "build", "status", "publish"]) {
+    assert.match(child(component, verb).usage(), /\[repo-url\]/, `${verb} takes an optional repo URL`);
   }
+  assert.match(child(component, "create").usage(), /<repo-name>/);
+  const create = child(component, "create").options;
+  assert.deepEqual(
+    create.map((o) => o.long),
+    ["--host", "--display-name", "--summary", "--description", "--use-case"]
+  );
+  assert.ok(create.every((o) => o.mandatory), "a create guesses nothing, the organization least of all");
   const flags = (name: string): string[] => child(component, name).options.map((o) => o.long ?? "");
+  assert.deepEqual(flags("list"), ["--host"]);
+  assert.deepEqual(flags("update"), ["--display-name", "--summary", "--description", "--use-case"]);
+  assert.ok(child(component, "update").options.every((o) => !o.mandatory));
   assert.deepEqual(flags("build"), ["--ref", "--no-wait"]);
   assert.deepEqual(flags("status"), ["--sha"]);
   assert.deepEqual(flags("publish"), []);
+});
+
+test("component create and update: every --use-case is kept, in order, and the texts arrive as typed", async () => {
+  const texts = ["--display-name", "Task Board", "--summary", "s", "--description", "d"];
+  const useCases = ["--use-case", "one", "--use-case", "two", "--use-case", "three"];
+  const expected = { displayName: "Task Board", summary: "s", description: "d", useCase: ["one", "two", "three"] };
+  for (const [verb, args, more] of [
+    ["create", ["task-board", "--host", "https://host.invalid"], { host: "https://host.invalid" }],
+    ["update", ["https://host.invalid/git/component/task-board.git"], {}],
+  ] as const) {
+    const root = program();
+    let seen: { arg: unknown; opts: unknown } | undefined;
+    child(child(root, "component"), verb).action((arg: unknown, opts: unknown) => {
+      seen = { arg, opts };
+    });
+    await root.parseAsync(["component", verb, ...args, ...texts, ...useCases], { from: "user" });
+    assert.deepEqual(seen, { arg: args[0], opts: { ...expected, ...more } }, verb);
+  }
+});
+
+test("component create, list and update refuse a bad command line before any session", async () => {
+  const run = (...args: string[]): Promise<unknown> => program().parseAsync(["component", ...args], { from: "user" });
+  const create = (summary: string, host = "https://host.invalid"): Promise<unknown> =>
+    run("create", "task-board", "--host", host, "--display-name", "T", "--summary", summary, "--description", "d", "--use-case", "u");
+  const url = "https://host.invalid/git/component/task-board.git";
+  await assert.rejects(create(" "), /--summary is empty/);
+  await assert.rejects(create("s", "http://host.invalid"), /--host must be/);
+  await assert.rejects(run("list", "x", "--host", "host.invalid"), /--host must be/);
+  await assert.rejects(run("update", url), /Nothing to change/);
+  await assert.rejects(run("update", url, "--use-case", "one", "--use-case", ""), /--use-case is empty/);
 });
 
 test("site owns deploy and status; deploy takes an optional repo URL and --site/--host/--no-wait", () => {

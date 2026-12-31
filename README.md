@@ -260,15 +260,25 @@ platform; the verbs beneath it act on that part.
 
 ### `b6p component` — BlueStep One custom components
 
-| Command                                                       | Purpose                                                                                                                                     |
-| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `b6p component build [repo-url] [--ref <branch>] [--no-wait]` | Ask the platform to build the component (default: its `draft` branch) and wait for the result. `--no-wait` returns once the build is queued |
-| `b6p component status [repo-url] [--sha <sha>]`               | Show the newest build, or the newest build of one commit                                                                                    |
-| `b6p component publish [repo-url]`                            | Publish the current draft. The platform refuses unless that exact commit has a `SUCCEEDED` build; publish never builds                      |
+| Command                                                                                                                       | Purpose                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `b6p component create <repo-name> --host <url> --display-name <name> --summary <text> --description <text> --use-case <text>` | Create a component with its git repo, and print its id and repo URL. Repeat `--use-case` for several                                        |
+| `b6p component list [name] [--host <url>]`                                                                                    | List the organization's components, or those whose repo or display name contains `name`                                                     |
+| `b6p component update [repo-url] [--display-name <name>] [--summary <text>] [--description <text>] [--use-case <text>]`       | Change what the catalog says about a component. `--use-case` replaces the whole list                                                        |
+| `b6p component build [repo-url] [--ref <branch>] [--no-wait]`                                                                 | Ask the platform to build the component (default: its `draft` branch) and wait for the result. `--no-wait` returns once the build is queued |
+| `b6p component status [repo-url] [--sha <sha>]`                                                                               | Show the newest build, or the newest build of one commit                                                                                    |
+| `b6p component publish [repo-url]`                                                                                            | Publish the current draft. The platform refuses unless that exact commit has a `SUCCEEDED` build; publish never builds                      |
 
 `repo-url` is the component's git URL, `https://<host>/git/component/<name>.git`. Inside a clone of the
 component's repo you can leave it out: it is read from the clone's `origin`. A push to `draft` builds nothing by
 itself, so the usual run after `git push origin draft` is `b6p component build`, then `b6p component publish`.
+
+`create` makes the component in the organization `--host` names, with the platform's starting files on its `draft`
+branch. The repo name (lowercase letters, digits, `.`, `_` and `-`) cannot be changed later, and it must differ from
+every other component's by more than `.`, `-` and `_`. It takes an administrator of the organization. `list` reads
+the organization from `--host`, else from the component clone you are in. `update` changes the texts of the catalog,
+which a publish does not copy from `component.json`; what you leave out stays as it is. `create` and `update` are
+sent once and never repeated.
 
 The platform does the build and every check; `b6p` asks and reports. `build` prints the build's state, the
 builder's diagnostics with file and line, and the artifact URL once it can be served. Building the same commit
@@ -279,6 +289,12 @@ sent once and never repeated.
 
 | Outcome                                                                                                                               | Exit |
 | ------------------------------------------------------------------------------------------------------------------------------------- | ---- |
+| `create`: created                                                                                                                     | `0`  |
+| `create`: the name is taken, or the platform refused for another reason. Nothing was created                                          | `1`  |
+| `create`, `update`: the answer does not tell whether it took effect; the `list` command that looks it up is printed                   | `1`  |
+| `list`: any answer, also no match                                                                                                     | `0`  |
+| `update`: changed                                                                                                                     | `0`  |
+| `update`: the platform refused, also when someone else changed the component in between. Nothing was changed                          | `1`  |
 | `build`: the build `SUCCEEDED`, or was queued with `--no-wait`                                                                        | `0`  |
 | `build`: the build `FAILED`, or the wait ran out                                                                                      | `1`  |
 | `status`: any answer, also "Never built." and a `FAILED` build (read the `state`)                                                     | `0`  |
@@ -289,9 +305,11 @@ sent once and never repeated.
 
 With `--json`, stdout is one document: the build as the platform reports it (`buildId`, `ref`, `sha`, `state`,
 `diagnostics`, `log`, `entryUrl`, `queuedAt`, `finishedAt`, `componentRowVersion`), `null` when there is no
-build to report, or `{ error, errors }` on a failure. Everything for people goes to stderr.
+build to report, or `{ error, errors }` on a failure. `create` and `update` print the component (`id`,
+`displayName`, `repoName`, `repoUrl`, `summary`, `description`, `useCases`), `list` an array of them (`[]` when none).
+Everything for people goes to stderr.
 
-You need a token the tenant accepts (`b6p auth login`); the platform decides who may build, publish or read a
+You need a token the tenant accepts (`b6p auth login`); the platform decides who may create, build, publish or read a
 build, and says so when it refuses.
 
 About the URL read from a clone:
