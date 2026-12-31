@@ -293,7 +293,7 @@ test("nothing held back: no question, no replace, nothing said", async () => {
 /** `runSetupGit` on a stub core that holds one row back, with the real CliPrompt and a given stdin. */
 async function runHeld(opts: { yes?: boolean; json?: boolean; tty: boolean; typed?: string; replaceFails?: boolean }) {
   const calls: { replaceSiteHelpers?: boolean }[] = [];
-  const input = new PassThrough();
+  const input = Object.assign(new PassThrough(), { isTTY: opts.tty });
   const output = new PassThrough();
   const prompt = new CliPrompt({ autoYes: opts.yes, json: opts.json, input, output });
   const json: unknown[] = [];
@@ -358,20 +358,17 @@ test("runSetupGit with a row held back: --yes, --json and no TTY never replace",
   }
 });
 
-test("runSetupGit in a terminal: Enter is the default and means no; typing yes replaces", async () => {
+test("runSetupGit in a terminal: Enter is the default and means no; typing y or yes replaces", async () => {
   const enter = await runHeld({ tty: true, typed: "\n" });
   assert.equal(enter.calls.length, 1);
-  assert.ok(enter.shown.includes("\nReplace them? [yes/No]: "), enter.shown);
+  assert.ok(enter.shown.includes("\nReplace them? [y/N]: "), enter.shown);
   assert.ok(enter.shown.includes(KEPT), enter.shown);
   const no = await runHeld({ tty: true, typed: "no\n" });
   assert.equal(no.calls.length, 1);
-  const yes = await runHeld({ tty: true, typed: "yes\n" });
-  assert.deepEqual(yes.calls, [{ cwd: process.cwd() }, { cwd: process.cwd(), replaceSiteHelpers: true }]);
-  // This input is not a terminal to CliPrompt (a PassThrough), so only whole words count: short answers are for a
-  // person typing (test/CliPrompt.test.ts).
-  const y = await runHeld({ tty: true, typed: "y\n" });
-  assert.equal(y.calls.length, 1);
-  assert.match(y.shown, /"y" is not one of the answers \(No, Yes\), so none was chosen\./);
+  for (const typed of ["yes\n", "y\n"]) {
+    const yes = await runHeld({ tty: true, typed });
+    assert.deepEqual(yes.calls, [{ cwd: process.cwd() }, { cwd: process.cwd(), replaceSiteHelpers: true }], typed);
+  }
 });
 
 test("runSetupGit: a question nobody answers, or a replacement that fails, still says the first setup's notes", async () => {

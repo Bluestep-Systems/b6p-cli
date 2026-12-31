@@ -57,9 +57,10 @@ type Registrar = (parent: Command, globals: () => GlobalOpts, hidden: boolean) =
 const PUSH_HELP = `
 Questions a push can ask (both default to the safe answer, which --yes and an empty answer take):
   1. Before uploading anything, when files would overwrite a platform version nobody here has
-     seen: [Cancel] / Overwrite all. Cancel stops the push with nothing uploaded (exit 1).
-  2. After uploading, when the platform has files your draft doesn't: [No] / Yes to delete
-     them. No keeps them (exit 0).
+     seen: Cancel (the default) or Overwrite all. Cancel stops the push with nothing uploaded
+     (exit 1).
+  2. After uploading, when the platform has files your draft doesn't: No (the default) or Yes to
+     delete them. No keeps them (exit 0).
   --overwrite <path> answers question 1 for that file up front; repeat it per file, with the path
   as the question lists it (e.g. scripts/app.ts). Question 2 has no flag: run without --yes and
   answer Yes. At a terminal y or n is enough; a piped answer must be the full text. Answers can be

@@ -224,7 +224,7 @@ it off. It sets git up for the gateway and the tenants you have pulled from, hol
 sites under it), and lists what git asks for those sites now, including any conditional include
 (`includeif.<condition>.path`) whose file may add a helper. In a terminal it then asks whether b6p should answer for
 them instead: yes means git asks b6p, not the listed helpers, for those sites, and a BlueStep site b6p does not answer
-for gets no credential from them any more. The answer is the whole word `yes` or `no`, and Enter means no. No, `--yes`
+for gets no credential from them any more. Answer `y` or `n`; Enter means no. No, `--yes`
 and `--json` never replace anything; run `b6p auth setup-git`
 again and answer yes to replace them later. `b6p auth login` and `b6p auth set` never replace them either (they ask
 nothing): they report the held-back sites the same way and point here.
@@ -549,9 +549,9 @@ take, so `--yes` never overwrites or deletes anything on the platform:
 
 1. **Before uploading anything**, when files would overwrite a platform version nobody here has seen
    (it changed on the platform since your last push or pull, or this machine never synced it):
-   `[Cancel] / Overwrite all`. One question lists every such file; Cancel stops the push with nothing
+   Cancel (the default) or Overwrite all. One question lists every such file; Cancel stops the push with nothing
    uploaded (exit `1`). New files and files already equal to the platform copy never ask.
-2. **After uploading**, when the platform has files your draft doesn't: `[No] / Yes` to delete them.
+2. **After uploading**, when the platform has files your draft doesn't: No (the default) or Yes to delete them.
    No keeps them (exit `0`).
 
 When question 1 is declined, the CLI prints the command that confirms it. After checking the
@@ -564,7 +564,7 @@ b6p --yes script push --file <path> --snapshot --overwrite scripts/app.ts --over
 
 At a terminal a question with two answers ends in `[y/N]` and takes `y` or `n`; the capital is what
 Enter takes. A question with more answers lists them, and takes the first letters of one when no other
-answer starts the same way. A piped answer must be the full text (`Overwrite all`, `Yes`).
+answer starts the same way. A line typed before a question shows does not answer it. A piped answer must be the full text (`Overwrite all`, `Yes`).
 
 Question 2 has no flag: run without `--yes` and answer `Yes`. Answers can be piped, one line per
 question, in order (`printf 'Overwrite all\nYes\n' | b6p script push --file <path>`, or `< answers.txt`;

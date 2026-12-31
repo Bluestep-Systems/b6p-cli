@@ -315,7 +315,6 @@ describe("CliPrompt confirmations: --yes shows what it answered", () => {
     });
 
     it("takes the start of an answer when only one answer starts that way", async () => {
-      assert.strictEqual((await typed("s", SWITCH, safe)).answer, "Switch to git");
       assert.strictEqual((await typed("b", ["Keep", "Replace", "Back up"])).answer, "Back up");
       // No yes/no on a pair with no "No" or "Cancel" and no safe option, or on three answers.
       const pair = await typed("y", ["Keep", "Replace"]);
@@ -324,18 +323,45 @@ describe("CliPrompt confirmations: --yes shows what it answered", () => {
       assert.strictEqual((await typed("y", ["Keep", "Replace", "Back up"])).answer, undefined);
     });
 
+    it("takes no first letters on a yes/no question, whose answers are not listed", async () => {
+      for (const line of ["s", "Switch", "c"]) {
+        const r = await typed(line, SWITCH, safe);
+        assert.strictEqual(r.answer, undefined, line);
+        assert.match(r.shown, /is not one of the answers \(Cancel, Switch to git\), so none was chosen\./);
+      }
+    });
+
+    it("reads y as the yes even when the yes is the safe option", async () => {
+      const opts = { destructive: true, safeOption: "Yes" };
+      assert.strictEqual((await typed("y", ["Yes", "No"], opts)).answer, "Yes");
+      assert.strictEqual((await typed("n", ["Yes", "No"], opts)).answer, "No");
+    });
+
+    it("never answers a question with a line typed before it showed", async () => {
+      const input = Object.assign(new PassThrough(), { isTTY: true });
+      const rec = recordingOutput();
+      const prompt = new CliPrompt({ input, output: rec.output });
+      const first = prompt.confirm("Switch it to git?", SWITCH, safe);
+      input.write("y\ny\nyes\n");
+      assert.strictEqual(await withTimeout(first, "first"), "Switch to git");
+      const second = prompt.confirm("Delete them?", ["No", "Yes"], { destructive: true, safeOption: "No" });
+      let settled = false;
+      void second.then(() => (settled = true));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.strictEqual(settled, false, "the lines typed early were dropped, so it waits");
+      input.write("n\n");
+      assert.strictEqual(await withTimeout(second, "second"), "No");
+    });
+
     it("chooses nothing, and says why, when the start fits more than one answer", async () => {
-      const r = await typed("c", ["Cancel", "Create a token that never expires"], safe);
+      const r = await typed("re", ["Keep", "Replace", "Rename"]);
       assert.strictEqual(r.answer, undefined);
-      assert.match(
-        r.shown,
-        /"c" matches more than one answer \(Cancel, Create a token that never expires\), so none was chosen\./
-      );
+      assert.match(r.shown, /"re" matches more than one answer \(Keep, Replace, Rename\), so none was chosen\./);
     });
   });
 
   it("takes only the full text from a piped answer: no y, no start of an answer", async () => {
-    for (const line of ["y", "Overwrite", "o"]) {
+    for (const line of ["y", "Overwrite", "o", "Overwrite all "]) {
       const rec = recordingOutput();
       const prompt = new CliPrompt({ input: makeInput([line]), output: rec.output });
       const answer = await withTimeout(

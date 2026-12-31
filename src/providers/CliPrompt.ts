@@ -69,7 +69,7 @@ type InputStream = Readable & {
  */
 export interface CliConfirmOptions extends ConfirmOptions {
   /**
-   * The answers as shown right after the question, on its line (`[yes/No]`), instead of on a line of their own. Only
+   * The answers as shown right after the question, on its line (`[y/N]`), instead of on a line of their own. Only
    * the wording: the answers taken and the default are the same.
    */
   inlineChoices?: string;
@@ -79,8 +79,8 @@ export interface CliConfirmOptions extends ConfirmOptions {
 const NEGATIVE_ANSWERS = new Set(["no", "cancel"]);
 
 /**
- * Which of two answers `y` and `n` stand for. The no is the prompt's safe option, or else the answer worded "No" or
- * "Cancel".
+ * Which of two answers `y` and `n` stand for. The no is the answer worded "No" or "Cancel", or else the prompt's safe
+ * option.
  * @returns `null` when there are not exactly two answers, or neither one is the no
  * @lastreviewed null
  */
@@ -88,14 +88,15 @@ function yesNoPair(options: string[], safeOption: string | undefined): { yes: st
   if (options.length !== 2) {
     return null;
   }
-  const no = options.find((o) => o === safeOption) ?? options.find((o) => NEGATIVE_ANSWERS.has(o.toLowerCase()));
+  const no = options.find((o) => NEGATIVE_ANSWERS.has(o.toLowerCase())) ?? options.find((o) => o === safeOption);
   const yes = options.find((o) => o !== no);
   return no === undefined || yes === undefined ? null : { yes, no };
 }
 
 /**
  * The answers a typed reply stands for, case-insensitively: the one it spells in full, else `y`/`yes`/`n`/`no` on a
- * yes/no pair, else every answer it is the start of.
+ * yes/no pair, else, with the answers listed, every one it is the start of. A pair does not list its answers, so an `s`
+ * meant as "stop" must not pick "Switch to git".
  * @returns One answer when the reply is clear, none when it matches nothing, several when it is the start of more than one
  * @lastreviewed null
  */
@@ -105,11 +106,11 @@ function matchAnswer(reply: string, options: string[], pair: { yes: string; no: 
   if (exact !== undefined) {
     return [exact];
   }
-  if (pair !== null && (typed === "y" || typed === "yes")) {
-    return [pair.yes];
-  }
-  if (pair !== null && (typed === "n" || typed === "no")) {
-    return [pair.no];
+  if (pair !== null) {
+    if (typed === "y" || typed === "yes") {
+      return [pair.yes];
+    }
+    return typed === "n" || typed === "no" ? [pair.no] : [];
   }
   return options.filter((o) => o.toLowerCase().startsWith(typed));
 }
@@ -465,7 +466,12 @@ export class CliPrompt implements Prompt {
       question = `${message} [${yesNo}]: `;
     }
     return this.aroundIO(async () => {
-      const answer = (await this.ask(question)).trim();
+      if (typedByPerson) {
+        // A second `y` and Enter typed while the last answer was still at work was not meant for this question.
+        this.queue.length = 0;
+      }
+      const line = await this.ask(question);
+      const answer = typedByPerson ? line.trim() : line;
       if (!answer) {
         return fallback;
       }

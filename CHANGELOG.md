@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   capital is what Enter takes, which is still the safe answer on a question that overwrites or deletes. A question
   with more answers also takes the first letters of one when no other answer starts the same way. The full text of
   an answer keeps working, and a piped question is worded as before and still needs the full text, so scripts behave
-  as before.
+  as before. A line typed before a question shows no longer answers it, so a second `y` and Enter cannot confirm a
+  question nobody has read.
 
 ## [1.17.0] — 2026-12-18
 

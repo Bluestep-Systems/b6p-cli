@@ -89,7 +89,7 @@ test("CliPrompt: a warning is WARNING: in plain text and a yellow line in color;
   assert.equal(color.written(), "\x1b[33m! careful\x1b[39m\n\x1b[31mERROR: broken\x1b[39m\n");
 });
 
-test("CliPrompt.confirm with inlineChoices: one line, the same answers and default", async () => {
+test("CliPrompt.confirm with inlineChoices: one line, and piped only whole words count", async () => {
   for (const [typed, want] of [
     ["", "No"],
     ["YES", "Yes"],
@@ -97,8 +97,8 @@ test("CliPrompt.confirm with inlineChoices: one line, the same answers and defau
   ] as const) {
     const t = prompt({});
     t.input.end(`${typed}\n`);
-    assert.equal(await t.p.confirm("Replace them?", ["No", "Yes"], { inlineChoices: "[yes/No]" }), want, typed);
-    assert.ok(t.written().startsWith("Replace them? [yes/No]: "));
+    assert.equal(await t.p.confirm("Replace them?", ["No", "Yes"], { inlineChoices: "[y/N]" }), want, typed);
+    assert.ok(t.written().startsWith("Replace them? [y/N]: "));
     t.p.close();
   }
 });
