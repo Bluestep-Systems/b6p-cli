@@ -552,10 +552,10 @@ export const REPLACE_TURN: Block = {
 export const REPLACE_QUESTION = "Replace them?";
 
 /**
- * Its answers as shown: whole words, since those are what every b6p question takes (`y` is not an answer).
+ * Its answers as shown, the way every yes/no question reads at a terminal, the only place it is asked.
  * @lastreviewed null
  */
-export const REPLACE_CHOICES = "[yes/No]";
+export const REPLACE_CHOICES = "[y/N]";
 
 /**
  * What is said after "no" to the replace question.

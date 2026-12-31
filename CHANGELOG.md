@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Questions take a short answer at a terminal.** A question with two answers no longer lists them
+  (`[Cancel] / Switch to git`) and waits for the full text: it ends in `[y/N]` and takes `y`, `yes`, `n` or `no`. The
+  capital is what Enter takes, which is still the safe answer on a question that overwrites or deletes. A question
+  with more answers also takes the first letters of one when no other answer starts the same way. The full text of
+  an answer keeps working, and a piped question is worded as before and still needs the full text, so scripts behave
+  as before. A line typed before a question shows no longer answers it, so a second `y` and Enter cannot confirm a
+  question nobody has read.
+
 ## [1.17.0] — 2026-12-18
 
 Needs b6p-core 1.16.0 (`core.secrets`), and a site whose secret store is switched on.

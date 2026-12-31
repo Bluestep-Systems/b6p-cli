@@ -69,10 +69,50 @@ type InputStream = Readable & {
  */
 export interface CliConfirmOptions extends ConfirmOptions {
   /**
-   * The answers as shown right after the question, on its line (`[yes/No]`), instead of on a line of their own. Only
+   * The answers as shown right after the question, on its line (`[y/N]`), instead of on a line of their own. Only
    * the wording: the answers taken and the default are the same.
    */
   inlineChoices?: string;
+}
+
+/** An answer that means "no" by its own wording, so the other answer of a pair is the yes. */
+const NEGATIVE_ANSWERS = new Set(["no", "cancel"]);
+
+/**
+ * Which of two answers `y` and `n` stand for. The no is the answer worded "No" or "Cancel", or else the prompt's safe
+ * option.
+ * @returns `null` when there are not exactly two answers, or neither one is the no
+ * @lastreviewed null
+ */
+function yesNoPair(options: string[], safeOption: string | undefined): { yes: string; no: string } | null {
+  if (options.length !== 2) {
+    return null;
+  }
+  const no = options.find((o) => NEGATIVE_ANSWERS.has(o.toLowerCase())) ?? options.find((o) => o === safeOption);
+  const yes = options.find((o) => o !== no);
+  return no === undefined || yes === undefined ? null : { yes, no };
+}
+
+/**
+ * The answers a typed reply stands for, case-insensitively: the one it spells in full, else `y`/`yes`/`n`/`no` on a
+ * yes/no pair, else, with the answers listed, every one it is the start of. A pair does not list its answers, so an `s`
+ * meant as "stop" must not pick "Switch to git".
+ * @returns One answer when the reply is clear, none when it matches nothing, several when it is the start of more than one
+ * @lastreviewed null
+ */
+function matchAnswer(reply: string, options: string[], pair: { yes: string; no: string } | null): string[] {
+  const typed = reply.toLowerCase();
+  const exact = options.find((o) => o.toLowerCase() === typed);
+  if (exact !== undefined) {
+    return [exact];
+  }
+  if (pair !== null) {
+    if (typed === "y" || typed === "yes") {
+      return [pair.yes];
+    }
+    return typed === "n" || typed === "no" ? [pair.no] : [];
+  }
+  return options.filter((o) => o.toLowerCase().startsWith(typed));
 }
 
 export class CliPrompt implements Prompt {
@@ -411,18 +451,39 @@ export class CliPrompt implements Prompt {
       this.notice(`${message}\n${optStr}: ${fallback}  (answered by --yes: ${why})`);
       return fallback;
     }
+    // Short answers are for a person at a terminal. A piped answer comes from a script, where the start of an answer
+    // may be an older, narrower label ("Overwrite" for one file, now "Overwrite all"), so it must be the full text.
+    const typedByPerson = this.input.isTTY === true;
+    const pair = typedByPerson ? yesNoPair(options, opts.safeOption) : null;
+    const yesNo = pair === null ? "" : fallback === pair.yes ? "Y/n" : "y/N";
+    let question: string;
+    if (opts.inlineChoices !== undefined) {
+      question = `${message} ${opts.inlineChoices}: `;
+    } else if (pair === null) {
+      question = `${message}\n${optStr}: `;
+    } else {
+      // The question itself says what a yes does, so the answers are not listed.
+      question = `${message} [${yesNo}]: `;
+    }
     return this.aroundIO(async () => {
-      const answer = await this.ask(
-        opts.inlineChoices === undefined ? `${message}\n${optStr}: ` : `${message} ${opts.inlineChoices}: `
-      );
+      if (typedByPerson) {
+        // A second `y` and Enter typed while the last answer was still at work was not meant for this question.
+        this.queue.length = 0;
+      }
+      const line = await this.ask(question);
+      const answer = typedByPerson ? line.trim() : line;
       if (!answer) {
         return fallback;
       }
-      const chosen = options.find((o) => o.toLowerCase() === answer.toLowerCase());
-      if (chosen === undefined) {
-        this.output.write(`"${answer}" is not one of the answers (${options.join(", ")}), so none was chosen.\n`);
+      const matches = typedByPerson
+        ? matchAnswer(answer, options, pair)
+        : options.filter((o) => o.toLowerCase() === answer.toLowerCase());
+      if (matches.length !== 1) {
+        const problem = matches.length === 0 ? "is not one of the answers" : "matches more than one answer";
+        this.output.write(`"${answer}" ${problem} (${options.join(", ")}), so none was chosen.\n`);
+        return undefined;
       }
-      return chosen;
+      return matches[0];
     });
   }
 
