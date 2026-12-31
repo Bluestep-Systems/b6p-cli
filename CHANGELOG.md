@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Needs a b6p-core with `core.component.create` (the release after 1.16.0).
+
+### Added
+
+- **`b6p component create <repo-name>`** creates a BlueStep One custom component with its git repo, with no browser
+  (`--host`, `--display-name`, `--summary`, `--description` and `--use-case`, repeatable; all required), and prints its
+  id and repo URL. A taken name exits `1` and says so; no other name is tried. It is sent once: when the answer does
+  not tell whether the component was created, it says that, exits `1` and prints the command that looks it up.
+- **`b6p component list [name]`** lists an organization's components, or those whose repo or display name contains
+  `name`, from `--host` or the component clone you are in.
+- **`b6p component update [repo-url]`** changes what the catalog says about a component (`--display-name`,
+  `--summary`, `--description`, `--use-case`), which a publish does not copy from the repo. It is refused when someone
+  else changed the component in between.
+
 ## [1.17.0] — 2026-12-18
 
 Needs b6p-core 1.16.0 (`core.secrets`), and a site whose secret store is switched on.

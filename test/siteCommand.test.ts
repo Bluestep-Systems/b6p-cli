@@ -8,7 +8,6 @@ import * as path from "node:path";
 import { Err } from "@bluestep-systems/b6p-core";
 import {
   deployReportLines,
-  originOf,
   resolveGeneralRepoUrl,
   resolveHost,
   runDeployFromRepo,
@@ -19,6 +18,7 @@ import {
   type SiteIo,
   type SiteOps,
 } from "../src/commands/site";
+import { originOf } from "../src/commands/component";
 
 const ORIGIN = "https://config.example.net";
 const URL_ = `${ORIGIN}/git/general/marketing-site.git`;

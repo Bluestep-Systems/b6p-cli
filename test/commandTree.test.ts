@@ -74,16 +74,26 @@ test("the advertised top level is exactly the documented set", () => {
   ]);
 });
 
-test("component owns build, status and publish, each with an optional repo URL", () => {
+test("component owns create, list, update, build, status and publish; a verb on an existing one takes an optional repo URL", () => {
   const component = child(program(), "component");
   assert.deepEqual(
     component.commands.map((c) => c.name()).filter((n) => n !== "help"),
-    ["build", "status", "publish"]
+    ["create", "list", "update", "build", "status", "publish"]
   );
-  for (const verb of component.commands) {
-    assert.match(verb.usage(), /\[repo-url\]/, `${verb.name()} takes an optional repo URL`);
+  for (const verb of ["update", "build", "status", "publish"]) {
+    assert.match(child(component, verb).usage(), /\[repo-url\]/, `${verb} takes an optional repo URL`);
   }
+  assert.match(child(component, "create").usage(), /<repo-name>/);
+  const create = child(component, "create").options;
+  assert.deepEqual(
+    create.map((o) => o.long),
+    ["--host", "--display-name", "--summary", "--description", "--use-case"]
+  );
+  assert.ok(create.every((o) => o.mandatory), "a create guesses nothing, the organization least of all");
   const flags = (name: string): string[] => child(component, name).options.map((o) => o.long ?? "");
+  assert.deepEqual(flags("list"), ["--host"]);
+  assert.deepEqual(flags("update"), ["--display-name", "--summary", "--description", "--use-case"]);
+  assert.ok(child(component, "update").options.every((o) => !o.mandatory));
   assert.deepEqual(flags("build"), ["--ref", "--no-wait"]);
   assert.deepEqual(flags("status"), ["--sha"]);
   assert.deepEqual(flags("publish"), []);
