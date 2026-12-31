@@ -21,6 +21,14 @@ describe("describeScriptError", () => {
     assert.match(text, /b6p script pull https:\/\/<site>\/files\/<id>\/ --workspace/);
   });
 
+  it("ScriptSiteUnreachableError: how to give the clone its site's new address", () => {
+    const e = new Err.ScriptSiteUnreachableError("/w/draft", "https://old.example.test/git/654015___1", "no answer");
+    assert.match(
+      describeScriptError(e) ?? "",
+      /git -C "\/w\/draft" remote set-url origin https:\/\/<the new site>\/git\/654015___1$/
+    );
+  });
+
   it("ScriptMismatchError: names both scripts and how to go on with either", () => {
     const text =
       describeScriptError(

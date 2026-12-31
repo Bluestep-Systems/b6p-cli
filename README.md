@@ -834,7 +834,12 @@ goes by the file, and `pull` goes by the script named.
 A script works in any folder. Move or rename its folder as you like (`<U######> - <org>/<feature>/<script>/`, say): its
 git clone, in `draft/`, still says which script it is. A clone made with git alone (`git clone -b draft <git clone URL>`)
 works too, where it is, and nothing is written beside it; it has no `declarations/`, which `script pull <script>` brings. On
-Windows, clone with `-c core.autocrlf=false`: b6p refuses a clone whose line endings git converted.
+Windows, clone with `-c core.autocrlf=false`: b6p refuses a clone whose line endings were converted.
+
+When no script is named, b6p works with the site the clone names and no other. If that site's address changes, give the clone the new one:
+`git -C <script>/draft remote set-url origin https://<the new site>/git/<id>`. A clone in a folder above the path is used
+too, but not one above a `<U######>/<script name>/` folder, at the root of a drive, or (on macOS and Linux) of another
+user of the computer.
 
 A script pulled before b6p used git has no clone yet. It is found by its `<U######>/<script name>/` folder until its first
 pull or push, so move it after that.

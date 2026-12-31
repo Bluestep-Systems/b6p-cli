@@ -58,6 +58,13 @@ export function describeScriptError(e: unknown): string | undefined {
       "gets it, and b6p script push <its URL> --root <folder> pushes a folder with a draft/ in it."
     );
   }
+  if (e instanceof Err.ScriptSiteUnreachableError) {
+    return (
+      `${e.message}\n` +
+      "If the site is only down, try again later. If its address changed, tell the clone the new one: " +
+      `git -C "${e.path}" remote set-url origin https://<the new site>${new URL(e.cloned).pathname}`
+    );
+  }
   if (e instanceof Err.ScriptMismatchError) {
     return (
       `${e.message}.\n` +

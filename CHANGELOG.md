@@ -16,7 +16,8 @@ Needs the b6p-core release that carries `GitServiceMissingError`, `Err.ScriptNot
 - **The script commands work in any folder layout** (#52, bluestep-ai#67): the git clone a path is in says which script
   and site it belongs to. A script's folder can be moved or renamed, `--root` works outside `U######/<script>`, and a
   clone made with git alone can be pushed, pulled and audited where it is. When the clone is of another script than the
-  folder is for (another id, or another org), the command stops and names both.
+  folder is for (another id, or another org), the command stops and names both. When the clone's site does not answer, it
+  stops too and says how to give the clone a new address.
 - **`b6p script audit --root <folder>`**, as in `script push`.
 
 ### Changed
@@ -27,8 +28,8 @@ Needs the b6p-core release that carries `GitServiceMissingError`, `Err.ScriptNot
   whose answer could not work.
 - `b6p script push --json` reports a script or site it could not find in the same shape as every other failed push, with
   the new `error.kind` `SCRIPT_NOT_FOUND`.
-- A git clone made by hand whose line endings git converted (`core.autocrlf`, on by default in Git for Windows) is refused, with how to
-  clone it again.
+- A git clone made by hand whose files have converted line endings (by git's `core.autocrlf`, on by default in Git for
+  Windows, or by an editor) is refused, with how to go on.
 
 ### Fixed
 

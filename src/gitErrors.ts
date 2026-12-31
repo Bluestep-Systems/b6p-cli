@@ -66,7 +66,8 @@ export function describeGitError(e: unknown): string | undefined {
   if (e instanceof GitLineEndingsError) {
     return (
       `${e.message}\n` +
-      "Clone it again without the conversion, outside this folder: " +
+      "If an editor did it, save those files with LF line endings again. If git did (core.autocrlf, on by default in Git " +
+      "for Windows), clone it again without the conversion, outside this folder: " +
       "git clone -c core.autocrlf=false -b draft <the clone's URL> <new folder>  (or b6p script pull <the clone's URL> " +
       "--workspace <another folder>).\n" +
       "To take your edits along, do not copy the files: they have the converted line endings. Run " +
