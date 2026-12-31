@@ -587,7 +587,8 @@ stops with exit `1` and prints those fixes; nothing is ever committed as nobody.
 and `--yes` declines, so an unattended run never switches anything and exits `1` (push) with nothing changed.
 `--enable-git` works with a URL or with `--file`/the current folder.
 
-Refusals that change nothing and exit `1`: a declined switch, a draft folder with a branch other than
+Refusals that change nothing and exit `1`: a declined switch, a script still on WebDAV whose site has no git
+service to switch it to (`--enable-git` cannot help there), a draft folder with a branch other than
 `draft` checked out (push), staged-only changes that a pull would discard, and symbolic links that
 would let a pull write outside the draft folder. Each message says how to fix it.
 
@@ -819,6 +820,10 @@ https://<org>.bluestep.net/files/<id>/draft/
 
 When a file has been pulled previously, the WebDAV URL is stored in its
 metadata — pass `--file <path>` instead of re-typing the URL.
+
+A script is pulled into `<U######>/<script name>/`. Characters Windows refuses in a folder name (`< > : " / \ | ? *`),
+trailing dots and spaces become `_`, and a reserved name such as `CON` gets a `_` after it, on every system. A script
+already pulled into a folder of another name stays there.
 
 ## Development
 

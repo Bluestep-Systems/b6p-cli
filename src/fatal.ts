@@ -1,5 +1,6 @@
 import { EXIT_FAILURE, EXIT_SIGINT, EXIT_SUCCESS, stdoutJsonWritten, markStdoutJson } from "./exit";
 import { PromptCancelledError } from "./providers/CliPrompt";
+import { describeScriptError } from "./scriptErrors";
 
 /**
  * The exit code for an error that reached the top level: `130` for a prompt interrupted with
@@ -44,7 +45,8 @@ export function reportFatal(
   const error = err instanceof Error ? err : new Error(String(err));
   const stdout = opts.stdout ?? process.stdout;
   const stderr = opts.stderr ?? process.stderr;
-  stderr.write(`${error.message}\n`);
+  const message = describeScriptError(error) ?? error.message;
+  stderr.write(`${message}\n`);
   // A stack is noise for the expected failures (bad path, no credentials) but is the only useful
   // output for an unexpected one, so gate it on --verbose.
   if (opts.verbose && error.stack) {
@@ -52,7 +54,7 @@ export function reportFatal(
   }
   if (opts.json && !stdoutJsonWritten()) {
     markStdoutJson();
-    stdout.write(JSON.stringify({ error: error.message, errors: [error.message] }, null, 2) + "\n");
+    stdout.write(JSON.stringify({ error: message, errors: [message] }, null, 2) + "\n");
   }
   return fatalExitCode(error);
 }

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert";
 import {
   bsjsGit,
+  GitServiceMissingError,
   GitStagedChangesError,
   GitSwitchDeclinedError,
   GitSymlinkError,
@@ -17,6 +18,14 @@ describe("describeGitError", () => {
     assert.match(text, /one-way/);
     assert.match(text, /--enable-git/);
     assert.match(text, /--yes never switches/);
+  });
+
+  it("GitServiceMissingError: says nothing changed, that --enable-git cannot help, and where to publish meanwhile", () => {
+    const text = describeGitError(new GitServiceMissingError()) ?? "";
+    assert.match(text, /no git service/);
+    assert.match(text, /Nothing was changed\./);
+    assert.match(text, /--enable-git cannot help/);
+    assert.match(text, /script editor/);
   });
 
   it("GitWrongBranchError: keeps core's message and names the checkout command", () => {
