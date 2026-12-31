@@ -2,6 +2,7 @@
 
 import {
   bsjsGit,
+  GitLineEndingsError,
   GitServiceMissingError,
   GitStagedChangesError,
   GitSwitchDeclinedError,
@@ -60,6 +61,18 @@ export function describeGitError(e: unknown): string | undefined {
       "b6p keeps the draft's files exactly as they are, so it does not work in a draft folder that converts line " +
       "endings. Run: git -C <script>/draft config --local --unset-all core.autocrlf  then push or pull again. " +
       "Your global git settings do not matter here."
+    );
+  }
+  if (e instanceof GitLineEndingsError) {
+    return (
+      `${e.message}\n` +
+      "If an editor did it, save those files with LF line endings again. If git did (core.autocrlf, on by default in Git " +
+      "for Windows), clone it again without the conversion, outside this folder: " +
+      "git clone -c core.autocrlf=false -b draft <the clone's URL> <new folder>  (or b6p script pull <the clone's URL> " +
+      "--workspace <another folder>).\n" +
+      "To take your edits along, do not copy the files: they have the converted line endings. Run " +
+      "git diff HEAD --binary --output=<full path>/edits.patch  here, and  git apply <full path>/edits.patch  in the " +
+      "new clone. Save files git does not know yet with LF line endings before you copy them."
     );
   }
   if (e instanceof GitSymlinkError) {

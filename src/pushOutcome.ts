@@ -31,7 +31,8 @@ export type PushErrorKind =
   | "OVERWRITE_DECLINED"
   | "NO_AUTHOR"
   | "AUTHOR_INVALID"
-  | "GIT_REFUSED";
+  | "GIT_REFUSED"
+  | "SCRIPT_NOT_FOUND";
 
 /**
  * `--json`'s `error`: why the push failed (`kind`), what happened (`message`) and what to do (`howTo`), the same

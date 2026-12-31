@@ -1,6 +1,7 @@
 import { Err } from "@bluestep-systems/b6p-core";
 import { AuthorFormatError, isMissingAuthorError, missingAuthorMessage } from "./author";
 import { describeGitError } from "./gitErrors";
+import { describeScriptError } from "./scriptErrors";
 import { describePublishRefusal, publishRefusalOfError } from "./publishRefusal";
 import { declinedPushJson, overwriteCommand, type PushJson, type ShellDialect } from "./pushOutcome";
 
@@ -34,7 +35,7 @@ export interface PushFailure {
 /**
  * Turns what a push threw into a {@link PushFailure}, or `undefined` for an error the CLI has no special words for.
  * Covers: no author (or a malformed one), core's git refusals (a declined switch to git, a wrong branch checked out),
- * and a declined overwrite. Each call stands alone: a retry after a failure is a new push and is reported as one.
+ * a script or site that could not be found, and a declined overwrite. Each call stands alone: a retry after a failure is a new push and is reported as one.
  * @param e Anything thrown by a push
  * @param args The push's arguments as given (`process.argv.slice(2)`), to print the retry command
  * @param dialect The shell the printed commands are written for
@@ -83,6 +84,18 @@ export function pushFailureOf(e: unknown, args: string[], dialect: ShellDialect)
       message: gitMessage,
       json: declinedPushJson(
         { kind: "GIT_REFUSED", message: e instanceof Error ? e.message : String(e), howTo: gitMessage },
+        [],
+        switched
+      ),
+      switchedToGit: switched,
+    };
+  }
+  const notFound = describeScriptError(e);
+  if (notFound !== undefined) {
+    return {
+      message: notFound,
+      json: declinedPushJson(
+        { kind: "SCRIPT_NOT_FOUND", message: e instanceof Error ? e.message : String(e), howTo: notFound },
         [],
         switched
       ),

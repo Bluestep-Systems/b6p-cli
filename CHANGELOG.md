@@ -7,7 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Needs the b6p-core release that carries `GitServiceMissingError` and `Err.ScriptNotVisibleError`.
+Needs the b6p-core release that carries `GitServiceMissingError`, `Err.ScriptNotVisibleError` and
+`ScriptService.workspaceOf`.
+
+### Added
+
+- **`b6p script pull` and `push` take a script's git clone URL, or its id with `--host`** (#52), besides its WebDAV URL.
+- **The script commands work in any folder layout** (#52, bluestep-ai#67): the git clone a path is in says which script
+  and site it belongs to. A script's folder can be moved or renamed, `--root` works outside `U######/<script>`, and a
+  clone made with git alone can be pushed, pulled and audited where it is. When the clone is of another script than the
+  folder is for (another id, or another org), the command stops and names both. When the clone's site does not answer, it
+  stops too and says how to give the clone a new address.
+- **`b6p script audit --root <folder>`**, as in `script push`.
+
+### Changed
+
+- `b6p script push` with no address pushes the script `--root` (or the current folder) belongs to; it asks for an address
+  only when nothing says which.
+- `--file` or `--root` on a path in no script's folder is an error that says what is expected, instead of a question
+  whose answer could not work.
+- `b6p script push --json` reports a script or site it could not find in the same shape as every other failed push, with
+  the new `error.kind` `SCRIPT_NOT_FOUND`.
+- A git clone made by hand whose files have converted line endings (by git's `core.autocrlf`, on by default in Git for
+  Windows, or by an editor) is refused, with how to go on.
 
 ### Fixed
 

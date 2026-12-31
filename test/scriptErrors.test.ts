@@ -21,6 +21,26 @@ describe("describeScriptError", () => {
     assert.match(text, /b6p script pull https:\/\/<site>\/files\/<id>\/ --workspace/);
   });
 
+  it("ScriptSiteUnreachableError: how to give the clone its site's new address", () => {
+    const e = new Err.ScriptSiteUnreachableError("/w/draft", "https://old.example.test/git/654015___1", "no answer");
+    assert.match(
+      describeScriptError(e) ?? "",
+      /git -C "\/w\/draft" remote set-url origin https:\/\/<the new site>\/git\/654015___1$/
+    );
+  });
+
+  it("ScriptMismatchError: names both scripts and how to go on with either", () => {
+    const text =
+      describeScriptError(
+        new Err.ScriptMismatchError("/w/draft", "https://a.example.test/git/654015___1", "script 654015___2 of U100001")
+      ) ?? "";
+    assert.match(
+      text,
+      /clone in \/w\/draft is of https:\/\/a\.example\.test\/git\/654015___1, but the folder is for script 654015___2/
+    );
+    assert.match(text, /move its folder out.*pull that script by its URL/s);
+  });
+
   it("ignores every other error, core's other lookup errors included", () => {
     assert.strictEqual(describeScriptError(new Err.ScriptUrlParserError("boom")), undefined);
     assert.strictEqual(describeScriptError("ScriptNotVisibleError"), undefined);

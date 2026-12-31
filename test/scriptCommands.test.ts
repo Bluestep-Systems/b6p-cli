@@ -1,7 +1,7 @@
 // End-to-end specs for `b6p script`: the built CLI against a stand-in site on loopback, with a throwaway home.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -47,6 +47,9 @@ function answer(query: string): unknown {
   }
   if (query.includes('"media-library"')) {
     return { parents: [{ id: SCRIPT_ID, displayName: "MyScript" }] };
+  }
+  if (query.includes("formulaFolder")) {
+    return { remoteObject: query.includes(`"${SCRIPT_ID}"`) ? { formulaFolder: { id: `530001___${FOLDER_ID}` } } : {} };
   }
   return { remoteObject: { gitPublishing: false, gitCloneUrl: null } };
 }
@@ -101,3 +104,81 @@ for (const flags of [["--enable-git"], []]) {
     assert.equal(fs.existsSync(path.join(root, "U100001")), false);
   });
 }
+
+/** What --json says went wrong: a push has one shape for every outcome, the other commands print the message. */
+const errorOf = (run: Run): string => {
+  const { error } = JSON.parse(run.stdout) as { error?: string | { howTo: string | null } };
+  return (typeof error === "string" ? error : error?.howTo) ?? "";
+};
+
+test("script pull takes a git clone URL, or an id with --host; an id alone is refused with both ways", async () => {
+  // Getting as far as the site's missing git service means the script was found.
+  for (const script of [[`${site}git/${SCRIPT_ID}.git`], [SCRIPT_ID, "--host", site]]) {
+    const run = await b6p(["--json", "script", "pull", ...script]);
+    assert.match(errorOf(run), /no git service/, run.stderr);
+  }
+  const alone = await b6p(["--json", "script", "pull", SCRIPT_ID]);
+  assert.equal(alone.code, 1);
+  assert.match(errorOf(alone), /--host https:\/\/<site>.*git clone URL/s);
+});
+
+test("script push, audit and setup find the script from a clone made with git alone", async () => {
+  const clone = path.join(root, "any", "folder");
+  fs.mkdirSync(clone, { recursive: true });
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=A", "-c", "user.email=a@example.test", ...args], { cwd: clone });
+  git("init", "-q", "-b", "draft");
+  git("remote", "add", "origin", `${site}git/${SCRIPT_ID}`);
+  fs.writeFileSync(path.join(clone, "main.ts"), "export {};\n");
+  git("add", ".");
+  git("commit", "-q", "-m", "first");
+
+  const author = ["--author", "A <a@example.test>"];
+  for (const where of [
+    ["--root", clone],
+    ["--file", path.join(clone, "main.ts")],
+  ]) {
+    const push = await b6p(["--json", "script", "push", ...where, ...author]);
+    const body = JSON.parse(push.stdout) as { pushed: boolean; error: { message: string } };
+    assert.equal(push.code, 1);
+    assert.equal(body.pushed, false);
+    assert.match(body.error.message, /no git service/, push.stderr);
+  }
+  // --host would be read by nobody there: the script is the clone's, on the clone's site.
+  for (const args of [
+    ["push", "--root", clone, "--snapshot", ...author],
+    ["pull", "--file", clone],
+  ]) {
+    const run = await b6p(["--json", "script", ...args, "--host", "https://other.example.test"]);
+    assert.equal(run.code, 1);
+    assert.match(errorOf(run), /no id was given/, args.join(" "));
+  }
+  const setup = await b6p(["--json", "script", "setup", "--file", clone]);
+  assert.match(setup.stdout, new RegExp(`${site}shared/.*_id=${SCRIPT_ID}`));
+
+  fs.writeFileSync(path.join(clone, "main.ts"), "export {};\r\n");
+  const audit = await b6p(["--json", "script", "audit", "--root", clone]);
+  assert.equal(audit.code, 1);
+  assert.match(errorOf(audit), /core\.autocrlf=false/);
+});
+
+test("a path in no script's folder: push, pull and audit exit 1 with what is expected, and ask nothing", async () => {
+  const file = path.join(root, "notes.txt");
+  fs.writeFileSync(file, "");
+  for (const args of [
+    ["push", "--file", file],
+    ["push", "--root", root],
+    ["pull", "--file", file],
+    ["audit", "--root", root],
+  ]) {
+    const run = await b6p(["--json", "script", ...args, ...(args[0] === "push" ? ["--author", "A <a@b.test>"] : [])]);
+    assert.equal(run.code, 1, args.join(" "));
+    assert.match(errorOf(run), /U######\/<script>\/draft/, args.join(" "));
+    if (args[0] === "push") {
+      const body = JSON.parse(run.stdout) as { pushed: boolean; error: { kind: string } };
+      assert.equal(body.pushed, false);
+      assert.equal(body.error.kind, "SCRIPT_NOT_FOUND");
+    }
+    assert.doesNotMatch(run.stderr, /Paste/);
+  }
+});

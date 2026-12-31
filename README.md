@@ -242,14 +242,16 @@ platform; the verbs beneath it act on that part.
 
 | Command                                                                | Purpose                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| `b6p script pull <webdav-url>`                                         | Pull a script by URL (clones its git draft)                               |
-| `b6p script pull <webdav-url> --enable-git`                            | Same, and switch a script still on WebDAV to git without asking (one-way) |
-| `b6p script pull --file <path>`                                        | Pull using metadata stored with a local file                              |
-| `b6p script push --file <path>`                                        | Push local files to the platform                                          |
+| `b6p script pull <script>`                                             | Pull a script by its URL (clones its git draft)                           |
+| `b6p script pull <id> --host https://<site>`                           | Pull a script by its id (`530024___12`)                                   |
+| `b6p script pull <script> --enable-git`                                | Same, and switch a script still on WebDAV to git without asking (one-way) |
+| `b6p script pull --file <path>`                                        | Pull the script a local file or folder belongs to                         |
+| `b6p script push --file <path>`                                        | Push the script a local file or folder belongs to                         |
+| `b6p script push <script> --root <folder>`                             | Push the folder with this `draft/` in it to that script                   |
 | `b6p script push --file <path> --snapshot --message "…"`               | Commit the draft with a message and publish it                            |
 | `b6p script push --file <path> --author "Jane Doe <jane@example.com>"` | Push as a given commit author                                             |
 | `b6p script push --file <path> --overwrite <file>`                     | Push, overwriting a file that changed on the platform                     |
-| `b6p script audit --file <path>`                                       | Diff local vs. server                                                     |
+| `b6p script audit --file <path>`                                       | Diff local vs. server (`--root <folder>` works too)                       |
 | `b6p script audit --file <path> --pull`                                | Audit and pull if differences found                                       |
 | `b6p script deploy <config.json>`                                      | Multi-target deploy from a config file                                    |
 | `b6p script setup --file <path>`                                       | Print the web-UI setup URL for a script                                   |
@@ -614,7 +616,7 @@ build is waiting on a platform endpoint).
 | Result                                                                                                                                                                                       | Exit |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- |
 | Pushed and built; kept platform-only files, a switch to git, a plain push to an older server, an unclean plain push, or a read-back that could not run (`liveVerified: null`) are still fine | `0`  |
-| The user cancelled at the target-URL prompt                                                                                                                                                  | `0`  |
+| No address was given at the target-URL prompt                                                                                                                                                | `1`  |
 | Nothing was pushed (`pushed: false`): bad `--root`, empty draft, an overwrite not confirmed, no commit author, an upload refused                                                             | `1`  |
 | Snapshot, and the server cannot take one (`snapshotRefused`)                                                                                                                                 | `1`  |
 | The build was not asked for (`buildErrorKind: "not-requested"`: the platform's draft moved), was refused (`"refused"`, with `buildErrorReason`) or its request failed (`buildError`)         | `1`  |
@@ -678,9 +680,9 @@ plus `declinedOverwrites` and `error`.
   code. `kind` is one of `NOTHING_PUSHED`, `SNAPSHOT_REFUSED`, `BUILD_NOT_REQUESTED`, `BUILD_REFUSED`, `BUILD_REQUEST_FAILED`,
   `BUILD_OUTCOME_UNKNOWN`, `BUILD_INCOMPLETE`, `BUILD_BLOCKED`, `BUILD_TAKE_IN_FAILED`, `PUBLISH_REFUSED`,
   `PUBLISH_FAILED`, `NOT_PUBLISHED`, `LIVE_MISMATCH`, `TYPE_ERRORS`, `OVERWRITE_DECLINED`, `NO_AUTHOR`,
-  `AUTHOR_INVALID`, `GIT_REFUSED`.
-- A declined overwrite prints `pushed: false` with the files in `declinedOverwrites`; a cancelled target-URL
-  prompt prints `{ "cancelled": true }`. Questions, warnings and next steps go to stderr.
+  `AUTHOR_INVALID`, `GIT_REFUSED`, `SCRIPT_NOT_FOUND`.
+- A declined overwrite prints `pushed: false` with the files in `declinedOverwrites`; no answer at the target-URL
+  prompt prints `{ "cancelled": true }` and exits `1`. Questions, warnings and next steps go to stderr.
 
 ### Deploy
 
@@ -812,16 +814,37 @@ the gateway does not say which), `scope-missing` (`missingScope` names it), `not
 gateway could not give a verdict; `error` says what to do). A scope is `null` when it could not be told, and
 `token` is `null` without `tokens:self`.
 
-## WebDAV URL format
+## Naming a script
+
+`script pull` and `script push` take a script as any of these:
 
 ```
-https://<org>.bluestep.net/files/<id>/draft/
+https://<org>.bluestep.net/files/<number>/         its file folder (WebDAV)
+https://<org>.bluestep.net/git/<id>                its git clone URL (the platform's gitCloneUrl)
+<id>  with  --host https://<org>.bluestep.net      its id, such as 530024___12
 ```
 
-When a file has been pulled previously, the WebDAV URL is stored in its
-metadata — pass `--file <path>` instead of re-typing the URL.
+Without one, the script is the one the local path (`--file`, `--root` or the current folder) belongs to: the git clone the
+path is in says which script and which site, so nothing has to be typed again. `--host` goes with an id only. When both a
+script and a path are given, `push <script> --root <folder>` pushes that folder to the script named, `push` with `--file`
+goes by the file, and `pull` goes by the script named.
 
-A script is pulled into `<U######>/<script name>/`. Characters Windows refuses in a folder name (`< > : " / \ | ? *`),
+## Folders
+
+A script works in any folder. Move or rename its folder as you like (`<U######> - <org>/<feature>/<script>/`, say): its
+git clone, in `draft/`, still says which script it is. A clone made with git alone (`git clone -b draft <git clone URL>`)
+works too, where it is, and nothing is written beside it; it has no `declarations/`, which `script pull <script>` brings. On
+Windows, clone with `-c core.autocrlf=false`: b6p refuses a clone whose line endings were converted.
+
+When no script is named, b6p works with the site the clone names and no other. If that site's address changes, give the clone the new one:
+`git -C <script>/draft remote set-url origin https://<the new site>/git/<id>`. A clone in a folder above the path is used
+too, but not one above a `<U######>/<script name>/` folder, at the root of a drive, or (on macOS and Linux) of another
+user of the computer.
+
+A script pulled before b6p used git has no clone yet. It is found by its `<U######>/<script name>/` folder until its first
+pull or push, so move it after that.
+
+`script pull` puts a new script in `<U######>/<script name>/`. Characters Windows refuses in a folder name (`< > : " / \ | ? *`),
 trailing dots and spaces become `_`, and a reserved name such as `CON` gets a `_` after it, on every system. A script
 already pulled into a folder of another name stays there.
 

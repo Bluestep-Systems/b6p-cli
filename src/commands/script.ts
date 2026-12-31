@@ -17,6 +17,7 @@ import {
   SWITCHED_TO_GIT_NOTICE,
   toPushJson,
 } from "../pushOutcome";
+import { HostWithoutScriptError } from "../scriptErrors";
 import { describeGitError } from "../gitErrors";
 import { pushFailureOf } from "../pushFailure";
 import { deployFailsOnTypeErrors, deploySnapshots, describeDeploy, planDeploy, removeTempDir } from "../deployRun";
@@ -26,6 +27,17 @@ import { scriptPullHint } from "../gitSetupRun";
 const ENABLE_GIT_HELP =
   "Switch a script that still publishes over WebDAV to git without asking. The switch is one-way. " +
   "Without this flag the switch is asked about first, and --yes (or an empty answer) declines it";
+
+const HOST_HELP =
+  "The site a script's id is on (https://<site>), for an id given alone. Not needed with a URL, and a push takes it " +
+  "from the git clone in --root";
+
+const ADDRESS_HELP = `
+A script is named by its file folder (https://<site>/files/<number>/), its git clone URL
+(https://<site>/git/<id>, the platform's gitCloneUrl) or its id (<class>___<number>) with --host.
+Without one, the script is the one the local path belongs to: the git clone it is in says which, in any
+folder layout; else a U######/<script> folder that b6p pulled.
+`;
 
 const FAIL_ON_TYPE_ERRORS_HELP =
   "Exit 1 when the platform's build reports diagnostics in the script's own sources (typeCheckErrors). Default: " +
@@ -89,16 +101,20 @@ Exit codes:
     liveVerified, liveMismatches, keptPlatformOnly, declinedOverwrites, error }
   error is null on success, else { kind, message, howTo }: the same verdict as the exit code, and
   the words printed on stderr. A declined overwrite prints pushed: false with the files in
-  declinedOverwrites; a cancelled target-URL prompt prints { cancelled: true }. Questions, warnings
+  declinedOverwrites; no answer at the target-URL prompt prints { cancelled: true } and exits 1. Questions, warnings
   and next steps go to stderr.
 `;
 
 const addPush: Registrar = (parent, globals, hidden) =>
   parent
-    .command("push [target-url]", { hidden })
+    .command("push [script]", { hidden })
     .description("Push a script: commit its draft folder to the script's git repo (and publish it with --snapshot)")
-    .option("--file <path>", "Derive target from local file metadata")
-    .option("--root <path>", "Script root folder")
+    .option("--file <path>", "Push the script this file or folder belongs to")
+    .option(
+      "--root <path>",
+      "The script's folder (the one with draft/ in it) or a git clone of its draft (default: cwd)"
+    )
+    .option("--host <url>", HOST_HELP)
     .option("--snapshot", "Push as snapshot")
     .option("--message <text>", "Commit message (implies --snapshot)")
     .option("--author <name-and-email>", AUTHOR_FLAG_HELP)
@@ -109,13 +125,14 @@ const addPush: Registrar = (parent, globals, hidden) =>
       "Overwrite this file on the platform even though it changed there (repeatable; path as the question lists it)",
       (value: string, previous: string[] | undefined) => [...(previous ?? []), value]
     )
-    .addHelpText("after", PUSH_HELP)
+    .addHelpText("after", ADDRESS_HELP + PUSH_HELP)
     .action(
       async (
         targetUrl: string | undefined,
         opts: {
           file?: string;
           root?: string;
+          host?: string;
           snapshot?: boolean;
           message?: string;
           author?: string;
@@ -130,27 +147,32 @@ const addPush: Registrar = (parent, globals, hidden) =>
           const args = canonicalPushArgs(process.argv.slice(2));
           const dialect = detectShellDialect();
           try {
+            if (opts.host !== undefined && targetUrl === undefined) {
+              throw new HostWithoutScriptError();
+            }
             const author = await chosenAuthor(core, opts.author);
-            const result = opts.file
-              ? await core.script.pushCurrent({
-                  filePath: resolve(opts.file),
-                  snapshot: isSnapshot,
-                  message: opts.message,
-                  overwrite: opts.overwrite,
-                  author,
-                  enableGit: opts.enableGit,
-                })
-              : await core.script.push({
-                  targetUrl,
-                  rootPath: resolve(opts.root || "."),
-                  snapshot: isSnapshot,
-                  message: opts.message,
-                  overwrite: opts.overwrite,
-                  author,
-                  enableGit: opts.enableGit,
-                });
+            const result =
+              opts.file || targetUrl === undefined
+                ? await core.script.pushCurrent({
+                    filePath: resolve(opts.file ?? opts.root ?? "."),
+                    snapshot: isSnapshot,
+                    message: opts.message,
+                    overwrite: opts.overwrite,
+                    author,
+                    enableGit: opts.enableGit,
+                  })
+                : await core.script.push({
+                    targetUrl,
+                    rootPath: resolve(opts.root || "."),
+                    host: opts.host,
+                    snapshot: isSnapshot,
+                    message: opts.message,
+                    overwrite: opts.overwrite,
+                    author,
+                    enableGit: opts.enableGit,
+                  });
             if (result === null) {
-              // Cancelled at the target-URL prompt, which is not a failure.
+              // No address was given at the target-URL prompt: core has reported it, so the exit code is 1.
               emitJson({ cancelled: true });
               return;
             }
@@ -232,29 +254,39 @@ const addPush: Registrar = (parent, globals, hidden) =>
 
 const addPull: Registrar = (parent, globals, hidden) =>
   parent
-    .command("pull [formula-url]", { hidden })
+    .command("pull [script]", { hidden })
     .description("Pull a script's draft (git clone, or fast-forward of an existing clone) into the workspace")
-    .option("--file <path>", "Derive source from local file metadata")
-    .option("--workspace <path>", "Target workspace folder (default: cwd)")
+    .option("--file <path>", "Pull the script this file or folder belongs to, into its own folder")
+    .option("--host <url>", HOST_HELP)
+    .option("--workspace <path>", "Target workspace folder (default: cwd, or the one the script is in)")
     .option("--enable-git", ENABLE_GIT_HELP)
+    .addHelpText("after", ADDRESS_HELP)
     .action(
-      async (formulaUrl: string | undefined, opts: { file?: string; workspace?: string; enableGit?: boolean }) => {
+      async (
+        formulaUrl: string | undefined,
+        opts: { file?: string; host?: string; workspace?: string; enableGit?: boolean }
+      ) => {
         await withCoreRenewing(globals(), async (ctx) => {
           const { core, prompt, spinner, emitJson, fail } = ctx;
-          // Default to "pull current" when no formula URL is given:
-          // use --file if provided, otherwise treat cwd as the file path so the
-          // script root can be derived by walking up.
+          // With no address: the script --file or the cwd belongs to. A cwd no script is known for is where a first
+          // pull goes, so its address is asked for (and --host is for an id typed there).
           let result;
           try {
-            if (!formulaUrl) {
-              const filePath = resolve(opts.file ?? ".");
-              const workspacePath = opts.workspace
-                ? resolve(opts.workspace)
-                : (core.script.deriveWorkspacePath(filePath) ?? process.cwd());
-              result = await core.script.pullCurrent({ filePath, workspacePath, enableGit: opts.enableGit });
+            const filePath = resolve(opts.file ?? ".");
+            const own = formulaUrl ? null : await core.script.workspaceOf(filePath);
+            if (!formulaUrl && (opts.file || own !== null)) {
+              if (opts.host !== undefined) {
+                throw new HostWithoutScriptError();
+              }
+              result = await core.script.pullCurrent({
+                filePath,
+                workspacePath: resolve(opts.workspace ?? own ?? "."),
+                enableGit: opts.enableGit,
+              });
             } else {
               result = await core.script.pull({
                 formulaUrl,
+                host: opts.host,
                 workspacePath: resolve(opts.workspace || "."),
                 enableGit: opts.enableGit,
               });
@@ -292,15 +324,14 @@ const addAudit: Registrar = (parent, globals, hidden) =>
   parent
     .command("audit", { hidden })
     .description("Compare local script against server state")
-    .option("--file <path>", "File within the script to audit (default: cwd)")
+    .option("--file <path>", "File or folder within the script to audit (default: cwd)")
+    .option("--root <path>", "The script's folder or a git clone of its draft, as in script push (same as --file)")
     .option("--pull", "Pull if differences are detected")
     .option("--workspace <path>", "Workspace folder (default: cwd)")
-    .action(async (opts: { file?: string; pull?: boolean; workspace?: string }) => {
-      await withCoreRenewing(globals(), async ({ core, emitJson, fail }) => {
-        const filePath = resolve(opts.file ?? ".");
-        const workspacePath = opts.workspace
-          ? resolve(opts.workspace)
-          : (core.script.deriveWorkspacePath(filePath) ?? process.cwd());
+    .action(async (opts: { file?: string; root?: string; pull?: boolean; workspace?: string }) => {
+      await withCoreRenewing(globals(), async ({ core, emitJson, fail, hasFailed }) => {
+        const filePath = resolve(opts.file ?? opts.root ?? ".");
+        const workspacePath = resolve(opts.workspace ?? (await core.script.workspaceOf(filePath)) ?? ".");
         if (opts.pull) {
           try {
             await core.script.auditPull({ filePath, workspacePath });
@@ -314,14 +345,22 @@ const addAudit: Registrar = (parent, globals, hidden) =>
             return;
           }
         } else {
-          const result = await core.script.audit({ filePath, workspacePath });
+          const result = await core.script.audit({ filePath, workspacePath }).catch((e: unknown) => {
+            const gitMessage = describeGitError(e);
+            if (gitMessage === undefined) {
+              throw e;
+            }
+            fail(gitMessage);
+            return null;
+          });
           if (result === null) {
-            // Core returns null here WITHOUT reporting an error, unlike push and
-            // pull on the same condition. Emitting it would put a literal `null`
-            // on stdout at exit 0, so `jq '.changedFiles | length'` reads 0 and
-            // the caller concludes "in sync" from a command that never reached
-            // the server.
-            fail(`Could not determine which script to audit from ${filePath}. Pull the script first.`);
+            // Emitting null would put a literal `null` on stdout at exit 0, so
+            // `jq '.changedFiles | length'` reads 0 and the caller concludes "in
+            // sync" from a command that never reached the server. Core has said
+            // why; this covers a null it did not explain.
+            if (!hasFailed()) {
+              fail(`Could not determine which script to audit from ${filePath}. Pull the script first.`);
+            }
           } else {
             emitJson(result);
           }
